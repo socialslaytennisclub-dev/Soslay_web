@@ -38,12 +38,17 @@ export type MemberListItem = {
 };
 
 export type MemberTimelineItem = {
-  kind: "booking" | "attended" | "purchase" | "tier" | "no_show" | "profile";
+  kind: "booking" | "attended" | "purchase" | "tier" | "no_show" | "profile" | "points";
   title: string;
   detail: string;
   at: string;
   badge: { label: string; tone: "lime" | "indigo" | "neutral" | "pink" };
+  /** Sesi asal (baris "Hadir di …") — untuk mencocokkan nominal poin di ledger. */
+  sessionId?: string;
 };
+
+/** Isi tab Aktivitas detail member (getMemberActivity). */
+export type MemberActivity = { items: MemberTimelineItem[]; failed: boolean };
 
 export type MemberBookingRow = {
   sessionTitle: string;

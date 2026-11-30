@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Avatar } from "@/components/ui";
+import { cx } from "@/lib/cx";
 import { displayPhone, waNumber } from "@/lib/wa-invite";
 import { LEVEL_LABEL, MEMBER_STATUS_LABEL, SPEND_KIND_LABEL, formatRupiahPlain, formatRupiahShort, formatShortDate } from "@/lib/admin-labels";
 import { topKudos } from "@/lib/kudos";
@@ -7,7 +8,7 @@ import { instagramUsername } from "@/lib/text";
 import { instagramProfileUrl } from "@/content/social";
 import { levelSummary, ntrpText } from "@/lib/player-level";
 import type { MemberRating } from "@/server/admin/player-ratings";
-import type { MemberDetail, MemberKudosSummary, MemberReviewList, MemberSpend, MemberSpendItem, MemberTimelineItem } from "@/server/admin/types";
+import type { MemberActivity, MemberDetail, MemberKudosSummary, MemberReviewList, MemberSpend, MemberSpendItem, MemberTimelineItem } from "@/server/admin/types";
 import { AdminIcon, type AdminIconName } from "../ui/AdminIcon";
 import { AdminButton, Badge, BookingBadge, Card, desktopOnlyClass, MobileCard, MobileCardList, PaymentBadge, TierBadge } from "../ui/AdminUI";
 import type { LoginEmailStatus } from "@/server/admin/login-email";
@@ -25,6 +26,7 @@ const TIMELINE_ICON: Record<MemberTimelineItem["kind"], AdminIconName> = {
   tier: "crown-simple",
   no_show: "warning-circle",
   profile: "user",
+  points: "hand-coins",
 };
 
 const SPEND_KIND: Record<MemberSpendItem["kind"], { label: string; icon: AdminIconName }> = {
@@ -250,6 +252,8 @@ export function MemberDetailView({
   reviews = null,
   ratings = null,
   loginEmail,
+  activityView = "all",
+  activity,
 }: {
   member: MemberDetail;
   bookable: { id: string; label: string }[];
@@ -262,6 +266,10 @@ export function MemberDetailView({
   ratings?: MemberRating[] | null;
   /** Diisi hanya untuk staf dengan izin members edit → tombol "Ganti email login". `undefined` = tombol disembunyikan. */
   loginEmail?: { status: LoginEmailStatus };
+  /** Tab Aktivitas: semua interaksi, atau transaksi Slay Point saja (?lihat=poin). */
+  activityView?: "all" | "points";
+  /** Isi tab Aktivitas — hanya dimuat di tab itu. */
+  activity?: MemberActivity | null;
 }) {
   const stats: { label: string; value: string }[] = [
     { label: "Sesi diikuti", value: String(member.sessionsAttended) },
@@ -435,9 +443,31 @@ export function MemberDetailView({
 
       {tab === "aktivitas" && (
         <div className={styles.panel}>
-          <Card title="Riwayat aktivitas" subtitle="Semua interaksi member dengan Soslay" action={<Badge tone="indigo">Terbaru</Badge>}>
+          <Card
+            title={activityView === "points" ? "Riwayat Slay Point" : "Riwayat aktivitas"}
+            subtitle={activityView === "points" ? "Asal setiap poin: kehadiran, bonus juara, review, kudos, belanja & penukaran" : "Semua interaksi member dengan Soslay"}
+            action={
+              <nav className={styles.viewPills} aria-label="Tampilkan riwayat">
+                {(
+                  [
+                    { view: "all", label: "Semua", href: `/admin/members/${member.id}?tab=aktivitas` },
+                    { view: "points", label: "Slay Point", href: `/admin/members/${member.id}?tab=aktivitas&lihat=poin` },
+                  ] as const
+                ).map((v) => (
+                  <Link key={v.view} href={v.href} scroll={false} replace className={cx(styles.viewPill, activityView === v.view && styles.viewPillActive)} aria-current={activityView === v.view ? "page" : undefined}>
+                    {v.label}
+                  </Link>
+                ))}
+              </nav>
+            }
+          >
             <ol className={styles.timeline}>
-              {member.timeline.map((item, i) => (
+              {activity?.failed && (
+                <li className={styles.emptyNote} role="status">
+                  {activityView === "points" ? "Riwayat Slay Point gagal dimuat. Muat ulang halaman untuk mencoba lagi." : "Sebagian riwayat Slay Point gagal dimuat — muat ulang halaman untuk mencoba lagi."}
+                </li>
+              )}
+              {activity?.items.map((item, i) => (
                 <li key={`${item.kind}-${i}`} className={styles.timelineItem}>
                   <span className={styles.timelineIcon}>
                     <AdminIcon name={TIMELINE_ICON[item.kind]} size={16} />
@@ -454,7 +484,9 @@ export function MemberDetailView({
                   </div>
                 </li>
               ))}
-              {member.timeline.length === 0 && <li className={styles.emptyNote}>Belum ada aktivitas.</li>}
+              {activity && !activity.failed && activity.items.length === 0 && (
+                <li className={styles.emptyNote}>{activityView === "points" ? "Belum ada transaksi Slay Point." : "Belum ada aktivitas."}</li>
+              )}
             </ol>
           </Card>
         </div>
