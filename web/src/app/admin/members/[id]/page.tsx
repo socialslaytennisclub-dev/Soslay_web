@@ -18,19 +18,19 @@ export async function generateMetadata({ params }: PageProps<"/admin/members/[id
 export default async function AdminMemberPage({ params, searchParams }: PageProps<"/admin/members/[id]">) {
   const { tab: requested, lihat } = await searchParams;
   const tab: MemberTab = MEMBER_TABS.find((t) => t.key === requested)?.key ?? "ringkasan";
-  const member = await getMember((await params).id);
+  const id = (await params).id;
+  // Riwayat tab Aktivitas cukup butuh id → dimuat bersamaan dengan data member.
+  const [member, activity] = await Promise.all([getMember(id), tab === "aktivitas" ? getMemberActivity(id, lihat === "poin" ? "points" : "all") : null]);
   if (!member) notFound();
   // Sesi admin sudah di-cache layout → murah. Status email login (panggilan Auth) hanya untuk staf dengan
   // izin members edit (aksi server mengecek izin ulang); kudos & review hanya dimuat di tab yang menampilkannya.
   const canEditLogin = canAccess(await getAdminSession(), "members", "edit");
-  const activityView = lihat === "poin" ? "points" : "all";
-  const [bookable, kudos, reviews, loginStatus, ratings, activity] = await Promise.all([
+  const [bookable, kudos, reviews, loginStatus, ratings] = await Promise.all([
     bookableSessions(member.id),
     tab === "ringkasan" ? getMemberKudos(member.id) : null,
     tab === "review" ? getMemberReviews(member.id) : null,
     canEditLogin && isSupabaseConfigured ? getLoginEmailStatus(member.id) : null,
     tab === "ringkasan" ? getMemberRatings(member.id) : null,
-    tab === "aktivitas" ? getMemberActivity(member, activityView) : null,
   ]);
   const loginEmail = canEditLogin ? { status: loginStatus } : undefined;
 
@@ -38,7 +38,7 @@ export default async function AdminMemberPage({ params, searchParams }: PageProp
     <>
       <AdminTopbar breadcrumb={`CRM / Members / ${member.fullName}`} title="Detail member" />
       <div className={pageStyles.content}>
-        <MemberDetailView member={member} bookable={bookable} tab={tab} activityView={activityView} activity={activity} kudos={kudos} reviews={reviews} ratings={ratings} loginEmail={loginEmail} />
+        <MemberDetailView member={member} bookable={bookable} tab={tab} activity={activity} kudos={kudos} reviews={reviews} ratings={ratings} loginEmail={loginEmail} />
       </div>
     </>
   );

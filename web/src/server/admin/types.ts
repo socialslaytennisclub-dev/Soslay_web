@@ -43,12 +43,10 @@ export type MemberTimelineItem = {
   detail: string;
   at: string;
   badge: { label: string; tone: "lime" | "indigo" | "neutral" | "pink" };
-  /** Sesi asal (baris "Hadir di …") — untuk mencocokkan nominal poin di ledger. */
-  sessionId?: string;
 };
 
 /** Isi tab Aktivitas detail member (getMemberActivity). */
-export type MemberActivity = { items: MemberTimelineItem[]; failed: boolean };
+export type MemberActivity = { view: "all" | "points"; items: MemberTimelineItem[]; failed: boolean };
 
 export type MemberBookingRow = {
   sessionTitle: string;
@@ -119,7 +117,6 @@ export type MemberDetail = MemberListItem & {
   attendanceRate: number;
   spend: MemberSpend;
   pointsEarned: number;
-  timeline: MemberTimelineItem[];
   bookings: MemberBookingRow[];
   notes: MemberNote[];
 };
@@ -434,9 +431,14 @@ export type OrderListItem = {
   proofLate: boolean;
 };
 
+/** Data transfer order lama yang dicatat admin (tanpa file bukti) — menunggu verifikasi. */
+export type ManualProof = { amount: number; senderName: string; senderBank: string; transferDate: string; uploadedAt: string };
+
 export type OrderDetail = OrderListItem & {
   /** Detail checkout website (bukti transfer, sesi pickup, …); null untuk order lama / Kuy. */
   shop: MyOrder | null;
+  /** Order lama (bukan checkout website) yang menunggu verifikasi: data transfer yang dicatat admin. */
+  manualProof: ManualProof | null;
   channel: "Website" | "Kuy" | "Tukar poin" | "Input manual (order lama)";
   paymentMethod: string;
   customerTier: Tier;

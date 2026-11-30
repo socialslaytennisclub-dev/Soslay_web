@@ -659,35 +659,14 @@
   color: var(--color-navy-900);
 }
 
-/* Tab Aktivitas: Semua / Slay Point (gaya pil sama dengan Slay Point & Reward). */
+/* Tab Aktivitas: Semua / Slay Point — pil Slay Point & Reward (Points.module.css), versi kecil. */
 .viewPills {
-  display: flex;
   flex-shrink: 0;
-  gap: var(--space-4);
-  padding: var(--space-4);
-  border: 1px solid var(--color-indigo-border);
-  border-radius: var(--radius-full);
-  background: var(--color-white);
 }
 
-.viewPill {
+/* Diawali .viewPills supaya selalu menang atas .pill, apa pun urutan file CSS dimuat. */
+.viewPills .viewPill {
   padding: var(--space-4) var(--space-12);
-  border-radius: var(--radius-full);
-  font-family: var(--font-ui);
-  font-weight: var(--weight-medium);
   font-size: 13px;
-  color: var(--color-navy-900);
   white-space: nowrap;
-}
-
-.viewPill:hover {
-  color: var(--color-indigo-600);
-}
-
-.viewPillActive,
-.viewPillActive:hover {
-  background: var(--color-navy-900);
-  font-family: var(--font-display);
-  font-weight: var(--weight-semibold);
-  color: var(--color-white);
 }
