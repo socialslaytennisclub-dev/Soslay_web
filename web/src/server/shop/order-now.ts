@@ -6,7 +6,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { localPhone } from "@/lib/wa-invite";
 import { rememberAfterConfirm, signupRedirect } from "@/server/auth/redirect";
-import { allowAttempt, clientIp } from "@/server/rate-limit";
+import { allowAttempt, clientIp, retryAfterMinutes } from "@/server/rate-limit";
 import { placeOrder } from "./actions";
 import { afterOrderPlaced, placeOrderWith, rpcItems, rpcShip } from "./place-order";
 import type { CheckoutLine, ShipInput, ShopResult } from "./types";
@@ -31,6 +31,13 @@ export type OrderNowResult =
 const VERIFY_PAGE = "/ordernow/verifikasi";
 /** Toleransi jam server ↔ Supabase Auth saat membedakan akun baru dari akun lama yang dikembalikan signUp. */
 const CLOCK_SKEW_MS = 60_000;
+
+const ATTEMPT_WINDOW_MS = 15 * 60_000;
+
+function tooManyAttempts(keys: string[]): OrderNowResult {
+  const min = retryAfterMinutes(keys);
+  return { ok: false, error: `Terlalu banyak percobaan. Coba lagi dalam ±${min} menit, atau masuk ke akunmu untuk langsung pesan.` };
+}
 
 const toResult = (r: ShopResult<{ code: string }>): OrderNowResult => (r.ok ? { ok: true, href: orderPayHref(r.data.code) } : { ok: false, error: r.error });
 
@@ -62,9 +69,9 @@ export async function orderNow(account: OrderNowAccount | null, lines: CheckoutL
   if (claims?.claims.sub) return toResult(await placeOrderWith(supabase, lines, ship));
 
   const ip = await clientIp();
-  if (!allowAttempt(`ordernow:ip:${ip}`, 8, 15 * 60_000) || !allowAttempt(`ordernow:email:${email}`, 4, 15 * 60_000)) {
-    return { ok: false, error: "Terlalu banyak percobaan. Coba lagi beberapa menit lagi." };
-  }
+  // Rem longgar untuk cek pesanan (RPC admin tanpa login) — gagal karena stok / ongkir tidak memakan jatah akun.
+  const checkKey = `ordernow:check:ip:${ip}`;
+  if (!allowAttempt(checkKey, 30, ATTEMPT_WINDOW_MS)) return tooManyAttempts([checkKey]);
   const admin = createSupabaseAdminClient();
   if (!admin) return { ok: false, error: "Order tanpa akun belum aktif — masuk atau daftar dulu, lalu checkout." };
 
@@ -75,6 +82,14 @@ export async function orderNow(account: OrderNowAccount | null, lines: CheckoutL
     return { ok: false, error: "Pesanan belum bisa dicek. Coba lagi sebentar." };
   }
   if (blocker) return { ok: false, error: blocker as string };
+
+  // Rem ketat hanya untuk langkah yang memanggil Supabase Auth (signUp / signIn dengan password).
+  const ipKey = `ordernow:ip:${ip}`;
+  const emailKey = `ordernow:email:${email}`;
+  const ipOk = allowAttempt(ipKey, 10, ATTEMPT_WINDOW_MS);
+  const emailOk = ipOk && allowAttempt(emailKey, 6, ATTEMPT_WINDOW_MS);
+  if (!ipOk) return tooManyAttempts([ipKey]);
+  if (!emailOk) return tooManyAttempts([emailKey]);
 
   await rememberAfterConfirm(ORDER_NOW_AFTER_CONFIRM);
   const signUpAt = Date.now();
@@ -99,6 +114,9 @@ export async function orderNow(account: OrderNowAccount | null, lines: CheckoutL
   // Email sudah terdaftar (Supabase: error, atau user tanpa identities) → masuk dengan password yang diisi, lalu order
   // dengan klien yang sama (cookie sesi baru belum terbaca ulang klien lain di request ini).
   if (error || !data.user || data.user.identities?.length === 0) {
+    // Tebakan password akun yang sudah ada → batas lebih ketat dari daftar akun baru.
+    const signInKey = `ordernow:signin:email:${email}`;
+    if (!allowAttempt(signInKey, 3, ATTEMPT_WINDOW_MS)) return tooManyAttempts([signInKey]);
     const { error: signInError } = await supabase.auth.signInWithPassword({ email, password: account.password });
     if (signInError) {
       const unverified = signInError.code === "email_not_confirmed";

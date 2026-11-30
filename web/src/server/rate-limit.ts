@@ -26,6 +26,14 @@ export function allowAttempt(key: string, limit: number, windowMs: number, now =
     buckets.set(key, { count: 1, resetAt: now + windowMs });
     return true;
   }
+  // Tap saat sudah diblokir tidak menambah hitungan (jendela tetap tidak bergeser).
+  if (bucket.count > limit) return false;
   bucket.count += 1;
   return bucket.count <= limit;
+}
+
+/** Menit (dibulatkan ke atas, min 1) sampai kunci-kunci ini terbuka lagi — untuk pesan "coba lagi dalam X menit". */
+export function retryAfterMinutes(keys: string[], now = Date.now()) {
+  const until = Math.max(now, ...keys.map((k) => buckets.get(k)?.resetAt ?? now));
+  return Math.max(1, Math.ceil((until - now) / 60_000));
 }
