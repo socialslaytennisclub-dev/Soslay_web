@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { discardUploads, uploadPublicImage } from "../../storage";
+import { canonicalTshirtFit, TSHIRT_CATEGORY, TSHIRT_FITS } from "@/lib/product-fit";
 import { isKnownCity, isVenueTimezone, VENUE_FACILITIES, VENUE_SURFACES } from "@/lib/venue-options";
 import { monthKey } from "../time";
 import type { ProductForm, VenueForm } from "../types";
@@ -34,6 +35,21 @@ function validateProduct(p: ProductForm): string | null {
   return null;
 }
 
+/**
+ * Fit tersimpan: untuk T-Shirt dibakukan ke salah satu pilihan (beda huruf besar/kecil diterima). Nilai lama di luar
+ * pilihan hanya boleh kalau tidak diubah (sama dengan yang tersimpan). null → tidak valid.
+ */
+async function productFit(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>, input: ProductForm): Promise<string | null> {
+  const fit = input.fit.trim();
+  if (input.category !== TSHIRT_CATEGORY || !fit) return fit;
+  const canonical = canonicalTshirtFit(fit);
+  if (canonical) return canonical;
+  if (!input.id) return null;
+  const { data } = await supabase.from("products").select("attributes").eq("id", input.id).maybeSingle();
+  const stored = (data?.attributes as Record<string, string> | null)?.fit?.trim();
+  return stored === fit ? fit : null;
+}
+
 export async function saveProduct(input: ProductForm): Promise<ActionResult> {
   const auth = await requireEditor("products");
   if ("error" in auth) return fail(auth.error);
@@ -41,13 +57,15 @@ export async function saveProduct(input: ProductForm): Promise<ActionResult> {
   if (invalid) return fail(invalid);
 
   const supabase = await createSupabaseServerClient();
+  const fit = await productFit(supabase, input);
+  if (fit === null) return fail(`Fit T-Shirt harus ${TSHIRT_FITS.join(" atau ")}.`);
   const row = {
     name: input.name.trim(),
     subtitle: input.subtitle.trim() || null,
     sku: input.sku.trim().toUpperCase(),
     category: input.category,
     attributes: Object.fromEntries(
-      Object.entries({ fit: input.fit.trim(), color: input.color.trim() }).filter(([, value]) => value),
+      Object.entries({ fit, color: input.color.trim() }).filter(([, value]) => value),
     ),
     price: input.price,
     compare_at_price: input.compareAtPrice,

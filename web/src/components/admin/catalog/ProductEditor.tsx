@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { cx } from "@/lib/cx";
+import { canonicalTshirtFit, TSHIRT_CATEGORY, TSHIRT_FITS } from "@/lib/product-fit";
 import { deleteProduct, saveProduct } from "@/server/admin/actions/catalog";
 import type { ProductForm } from "@/server/admin/types";
 import styles from "../activities/SessionEditor.module.css";
@@ -40,6 +41,14 @@ export function ProductEditor({ initial, categories, imageOptions, initialNotice
   const [saving, start] = useTransition();
   const set = <K extends keyof ProductForm>(key: K, value: ProductForm[K]) => setP((prev) => ({ ...prev, [key]: value }));
   const isNew = !initial.id && !initial.slug;
+  // Fit T-Shirt: nilai tersimpan yang bukan pilihan baku tetap bisa dipilih kembali (dari `initial`, bukan state),
+  // begitu juga teks bebas yang terbawa dari kategori lain. Beda huruf besar/kecil dianggap pilihan baku.
+  const isTshirt = p.category === TSHIRT_CATEGORY;
+  const fitValue = canonicalTshirtFit(p.fit) ?? p.fit.trim();
+  const legacyFit = canonicalTshirtFit(initial.fit) ? "" : initial.fit.trim();
+  const fitOptions = [...new Set<string>([...TSHIRT_FITS, legacyFit, fitValue])].filter(Boolean);
+  const otherFit = isTshirt ? TSHIRT_FITS.find((f) => canonicalTshirtFit(fitValue) && f !== fitValue) : undefined;
+  const subtitleConflict = otherFit !== undefined && p.subtitle.toLowerCase().includes(otherFit.split(" ")[0].toLowerCase());
   const totalStock = p.variants.reduce((sum, v) => sum + v.stock, 0);
 
   const save = () =>
@@ -114,6 +123,7 @@ export function ProductEditor({ initial, categories, imageOptions, initialNotice
             <label className={styles.field}>
               <span className={styles.label}>Subjudul kartu</span>
               <input className={styles.input} value={p.subtitle} maxLength={80} onChange={(e) => set("subtitle", e.target.value)} placeholder="mis. Oversized fit T-shirt" />
+              {subtitleConflict && <span className={styles.muted}>Subjudul menyebut fit lain — Fit yang dipilih: {fitValue}.</span>}
             </label>
             <fieldset className={styles.fieldset}>
               <legend className={styles.label}>Kategori</legend>
@@ -128,7 +138,21 @@ export function ProductEditor({ initial, categories, imageOptions, initialNotice
             <div className={styles.cols2}>
               <label className={styles.field}>
                 <span className={styles.label}>Fit (opsional)</span>
-                <input className={styles.input} value={p.fit} onChange={(e) => set("fit", e.target.value)} placeholder="mis. Relaxed Fit – Semi-Oversized" />
+                {isTshirt ? (
+                  <span className={styles.selectWrap}>
+                    <select className={cx(styles.input, styles.select)} value={fitValue} onChange={(e) => set("fit", e.target.value)}>
+                      <option value="">Tidak ditampilkan</option>
+                      {fitOptions.map((fit) => (
+                        <option key={fit} value={fit}>
+                          {canonicalTshirtFit(fit) ? fit : `${fit} (lama)`}
+                        </option>
+                      ))}
+                    </select>
+                    <AdminIcon name="caret-down" size={14} />
+                  </span>
+                ) : (
+                  <input className={styles.input} value={p.fit} onChange={(e) => set("fit", e.target.value)} placeholder="mis. Relaxed Fit – Semi-Oversized" />
+                )}
               </label>
               <label className={styles.field}>
                 <span className={styles.label}>Warna (opsional)</span>
