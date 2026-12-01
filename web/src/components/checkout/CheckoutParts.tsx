@@ -18,8 +18,9 @@ type ShellProps = {
   back: { label: string; href: string };
   title: string;
   subtitle?: string;
-  /** Langkah aktif 1–4; langkah sebelumnya dianggap selesai. 5 = semua selesai. */
-  step: number;
+  /** Langkah aktif 1–4; langkah sebelumnya dianggap selesai. 5 = semua selesai. null = tanpa stepper (order lama di
+   * luar checkout website). */
+  step: number | null;
   children: ReactNode;
 };
 
@@ -44,6 +45,7 @@ export function CheckoutShell({ breadcrumb, back, title, subtitle, step, childre
             <h1 className={styles.title}>{title}</h1>
             {subtitle && <p className={styles.subtitle}>{subtitle}</p>}
           </div>
+          {step !== null && (
           <ol className={styles.stepper} aria-label="Langkah pesanan">
             {checkoutSteps.map((label, i) => {
               const n = i + 1;
@@ -59,7 +61,9 @@ export function CheckoutShell({ breadcrumb, back, title, subtitle, step, childre
               );
             })}
           </ol>
+          )}
         </div>
+        {step !== null && (
         <div className={styles.progress}>
           <div className={styles.segments} aria-hidden>
             {checkoutSteps.map((label, i) => (
@@ -70,6 +74,7 @@ export function CheckoutShell({ breadcrumb, back, title, subtitle, step, childre
             Langkah {Math.min(step, 4)} dari 4 · {checkoutSteps[Math.min(step, 4) - 1]}
           </p>
         </div>
+        )}
       </header>
       {children}
     </div>
@@ -195,11 +200,13 @@ export function OrderSummaryCard({ order, chips }: { order: MyOrder; chips: Reac
   );
 }
 
-export function HelpLink({ code }: { code: string }) {
+/** Chat admin via WhatsApp. Order lama (dicatat admin, tanpa transfer lewat website): pertanyaan soal pesanan. */
+export function HelpLink({ code, offline = false }: { code: string; offline?: boolean }) {
+  const [topic, label] = offline ? ["mau tanya soal", "Ada pertanyaan soal pesanan?"] : ["ada kendala transfer untuk", "Ada kendala transfer?"];
   return (
-    <a href={whatsappUrl(`Halo admin Soslay, saya ada kendala transfer untuk pesanan #${code}.`)} target="_blank" rel="noreferrer" className={styles.helpLink}>
+    <a href={whatsappUrl(`Halo admin Soslay, saya ${topic} pesanan #${code}.`)} target="_blank" rel="noreferrer" className={styles.helpLink}>
       <MessageCircle size={18} />
-      <span>Ada kendala transfer? Chat admin via WhatsApp</span>
+      <span>{label} Chat admin via WhatsApp</span>
       <ChevronRight size={16} />
     </a>
   );

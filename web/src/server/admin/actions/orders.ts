@@ -295,6 +295,8 @@ async function recordManualDemo(input: ManualOrderInput, status: ManualOrderStat
   if (!member && !input.name?.trim()) return fail("Pilih member atau isi nama pembeli.");
   const rule = MANUAL_ORDER_STATUS[status];
   const at = wibAt(input.paidOn, "12:00");
+  const atIso = at.toISOString();
+  const shipped = status === "shipped" || status === "completed";
   const subtotal = input.items.reduce((sum, i) => sum + i.quantity * i.unitPrice, 0);
   const code = nextDemoCode();
   const name = input.name?.trim() || member?.fullName || "";
@@ -307,6 +309,10 @@ async function recordManualDemo(input: ManualOrderInput, status: ManualOrderStat
     payment: rule.payment,
     status: rule.status,
     placedAt: at,
+    // Tanggal di halaman member (Pesanan saya): sama dengan RPC — bayar/kirim/selesai pada tanggal yang diisi admin.
+    paidAt: rule.payment === "paid" ? atIso : undefined,
+    shippedAt: shipped ? atIso : undefined,
+    completedAt: status === "completed" ? atIso : undefined,
     detail: {
       paymentMethod: input.paymentMethod || null,
       channel: "manual",
@@ -316,7 +322,7 @@ async function recordManualDemo(input: ManualOrderInput, status: ManualOrderStat
       grandTotal: subtotal + input.shippingFee,
       address: input.address.trim(),
       courier: input.courier.trim() || null,
-      trackingNumber: status === "shipped" || status === "completed" ? input.trackingNumber?.trim().toUpperCase() || null : null,
+      trackingNumber: shipped ? input.trackingNumber?.trim().toUpperCase() || null : null,
     },
     proof:
       status === "awaiting_verification"
@@ -331,26 +337,27 @@ function reviewManualDemo(code: string, review: PaymentReview): ActionResult {
   const o = demoManualOrders().get(code)!;
   if (!o.proof || o.status !== "pending") return fail("Tidak ada bukti yang menunggu verifikasi.");
   o.proof = null;
-  if (review.approve) Object.assign(o, { payment: "paid", status: "processing" });
+  if (review.approve) Object.assign(o, { payment: "paid", status: "processing", paidAt: new Date().toISOString() });
   refreshOrder(code);
   return done(review.approve ? `#${code} lunas → Perlu dikirim (mode demo).` : `Bukti #${code} ditolak → Menunggu bayar (mode demo).`);
 }
 
 function updateManualDemo(code: string, update: OrderUpdate): ActionResult {
   const o = demoManualOrders().get(code)!;
+  const now = new Date().toISOString();
   if (update.action === "ship") {
     if (o.payment !== "paid" || !["pending", "processing"].includes(o.status)) return fail("Order belum dibayar / sudah diproses.");
-    Object.assign(o, { status: "shipped", detail: { ...o.detail!, courier: update.courier, trackingNumber: update.tracking.trim().toUpperCase() || null } });
+    Object.assign(o, { status: "shipped", shippedAt: now, detail: { ...o.detail!, courier: update.courier, trackingNumber: update.tracking.trim().toUpperCase() || null } });
   } else if (update.action === "complete") {
     if (o.status !== "shipped") return fail("Hanya order yang sedang dikirim yang bisa diselesaikan.");
-    o.status = "completed";
+    Object.assign(o, { status: "completed", completedAt: now });
   } else if (update.action === "mark_paid") {
     if (o.status !== "pending" || o.payment !== "pending" || o.proof) return fail("Hanya order lama yang menunggu bayar yang bisa ditandai lunas.");
     if (update.paidOn < todayWib(o.placedAt)) return fail("Tanggal bayar tidak boleh sebelum tanggal order.");
-    Object.assign(o, { status: "processing", payment: "paid" });
+    Object.assign(o, { status: "processing", payment: "paid", paidAt: wibAt(update.paidOn, "12:00").toISOString() });
   } else if (update.action === "cancel") {
     if (!["pending", "processing"].includes(o.status)) return fail("Order yang sudah dikirim tidak bisa dibatalkan.");
-    Object.assign(o, { status: "cancelled", payment: o.payment === "paid" ? "paid" : "failed", proof: null });
+    Object.assign(o, { status: "cancelled", payment: o.payment === "paid" ? "paid" : "failed", proof: null, cancelledAt: now, cancelReason: update.reason.trim() });
   } else return fail("Order lama tidak punya opsi Pickup.");
   refreshOrder(code);
   return done(`#${code} diperbarui (mode demo).`);

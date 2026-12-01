@@ -33,12 +33,15 @@ const ago = (iso: string) => {
  * diproses · dikirim · selesai dari kurir & resi yang dicatat admin; pengingat bayar hanya order website.
  * Pickup: hanya pengingat bayar & selesai (template diproses / dikirim menyebut kurir & resi).
  */
-function chatTemplate(order: OrderDetail, shop: OrderDetail["shop"], bank: ShopBank | null, jntEta: string | null): { text: string; label: string } | null {
+function chatTemplate(order: OrderDetail, shop: OrderDetail["shop"], bank: ShopBank | null, jntEta: string | null, isManual: boolean): { text: string; label: string } | null {
   const products = order.items.map((i) => `${i.name}${i.variant ? ` (${i.variant})` : ""} ×${i.quantity}`);
   const total = formatRupiahPlain(shop?.total ?? order.grandTotal);
   const base = { name: order.customer, code: order.code };
   const method = shop?.method ?? null;
   const courier = order.courier?.trim() || (method ? SHIPPING_LABEL[method].short : "");
+  // Pembeli bisa cek status & resi di Pesanan saya (slayclub.id): order website / tukar poin (punya data checkout) dan
+  // order lama yang tertaut ke akun. Order Kuy tidak tampil di sana.
+  const member = Boolean(order.memberId) && (shop !== null || isManual);
   switch (order.stage) {
     case "awaiting_payment":
     case "reupload": {
@@ -67,7 +70,8 @@ function chatTemplate(order: OrderDetail, shop: OrderDetail["shop"], bank: ShopB
           ...base,
           products,
           total,
-          courier: method === "jnt" ? SHIPPING_LABEL.jnt.short : method === "instant" ? `Instant (${INSTANT_COURIERS.join(" / ")})` : courier || "kurir",
+          courier: method === "jnt" ? SHIPPING_LABEL.jnt.short : method === "instant" ? `Instant (${INSTANT_COURIERS.join(" / ")})` : courier,
+          member,
         }),
       };
     case "shipped":
@@ -82,6 +86,7 @@ function chatTemplate(order: OrderDetail, shop: OrderDetail["shop"], bank: ShopB
           trackingLabel: method === "instant" ? "Driver / no. booking" : "No. resi",
           trackingUrl: shop?.trackingUrl ?? (method === "jnt" || isJntCourier(courier) ? JNT_TRACK_URL : null),
           eta: method === "instant" ? "hari ini" : jntEta,
+          member,
         }),
       };
     case "completed":
@@ -120,7 +125,7 @@ export function OrderPanel({ order, closeHref, bank, jntEta }: { order: OrderDet
   // Order lama (Input order lama) yang perlu diverifikasi: data transfer dicatat admin, tanpa file bukti.
   const manualProof = order.manualProof;
   const isManual = order.channel === "Input manual (order lama)";
-  const chat = chatTemplate(order, shop, bank, jntEta);
+  const chat = chatTemplate(order, shop, bank, jntEta, isManual);
   const chatHref = (chat && waLink(order.customerPhone, chat.text)) || (waPhone ? `https://wa.me/${waPhone}` : null);
 
   const run = (update: OrderUpdate, confirmText?: string) => {
