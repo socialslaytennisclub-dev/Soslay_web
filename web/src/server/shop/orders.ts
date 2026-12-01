@@ -221,6 +221,13 @@ export type OrderRow = {
   order_payment_proofs: ProofRow[];
 };
 
+/**
+ * Order yang tampil di Pesanan saya (daftar & detail): order website / tukar poin (punya opsi pengiriman) + order lama
+ * (channel manual, dicatat admin — mis. order via WhatsApp) setelah lunas: Perlu dikirim, Dikirim (dengan resi) &
+ * Selesai. Order lama yang belum lunas tidak — member tidak membayar lewat website. Order Kuy tidak tampil.
+ */
+const MEMBER_VISIBLE_ORDERS = "shipping_method.not.is.null,and(channel.eq.manual,payment_status.eq.paid)";
+
 /** Baris database → tampilan pesanan (dipakai juga oleh admin). */
 export async function toMyOrder(o: OrderRow): Promise<MyOrder> {
   const { products } = await getShopCatalog();
@@ -267,16 +274,13 @@ export async function toMyOrder(o: OrderRow): Promise<MyOrder> {
 export const getMyOrder = cache(async (code: string): Promise<MyOrder | null> => {
   if (!isSupabaseConfigured) {
     const o = demoOrders().get(code);
-    return o ? demoView(o) : ((await demoManualMyOrders()).find((m) => m.code === code) ?? null);
+    return o ? demoView(o) : ((await demoManualMyOrders(code))[0] ?? null);
   }
   const { supabase, user } = await getMemberSession();
   if (!user) return null;
   await supabase.rpc("expire_shop_orders");
   const { data } = await supabase.from("orders").select(ORDER_COLUMNS).eq("code", code).eq("member_id", user.id)
-    // Sama dengan listMyOrders: order website / tukar poin (punya opsi pengiriman) + order lama (channel manual, dicatat
-    // admin — mis. order via WhatsApp) setelah lunas: Perlu dikirim, Dikirim (dengan resi) & Selesai. Order lama yang
-    // belum lunas tidak — member tidak membayar lewat website. Order Kuy tidak tampil.
-    .or("shipping_method.not.is.null,and(channel.eq.manual,payment_status.eq.paid)")
+    .or(MEMBER_VISIBLE_ORDERS)
     .maybeSingle();
   return data ? toMyOrder(data as unknown as OrderRow) : null;
 });
@@ -290,9 +294,7 @@ export const listMyOrders = cache(async (): Promise<MyOrderListItem[]> => {
     if (!user) return [];
     await supabase.rpc("expire_shop_orders");
     const { data } = await supabase.from("orders").select(ORDER_COLUMNS).eq("member_id", user.id)
-      // Order website (punya opsi pengiriman) + order lama di luar website yang tertaut ke akun ini (channel manual) —
-      // yang sudah lunas saja (sama dengan getMyOrder).
-      .or("shipping_method.not.is.null,and(channel.eq.manual,payment_status.eq.paid)")
+      .or(MEMBER_VISIBLE_ORDERS)
       .order("placed_at", { ascending: false })
       .limit(30);
     orders = await Promise.all(((data ?? []) as unknown as OrderRow[]).map(toMyOrder));

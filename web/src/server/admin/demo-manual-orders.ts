@@ -25,21 +25,23 @@ export const demoManualOrders = (): Map<string, DemoManualOrder> => store;
 
 /**
  * Mode demo: order lama yang sudah lunas → tampilan "Pesanan saya" (sama dengan aturan live: order lama tampil ke
- * member setelah lunas). Demo hanya punya satu member dan pencarian member di form tidak jalan tanpa Supabase (order
+ * member setelah lunas). `code` → hanya order itu. Demo hanya punya satu member dan pencarian member di form tidak jalan tanpa Supabase (order
  * lama demo selalu tercatat sebagai tamu), jadi semua order lama lunas ikut tampil — supaya alurnya bisa dicek lokal.
  */
-export async function demoManualMyOrders(): Promise<MyOrder[]> {
-  const paid = [...store.values()].filter((o) => o.payment === "paid");
+export async function demoManualMyOrders(code?: string): Promise<MyOrder[]> {
+  const paid = (code ? [store.get(code)] : [...store.values()]).filter((o): o is DemoManualOrder => o?.payment === "paid");
   if (!paid.length) return [];
   const { products } = await getShopCatalog();
   const byName = new Map(products.map((p) => [p.name, p]));
+  // Order lama tanpa opsi pengiriman → "jnt" sebagai bawaan, sama dengan toMyOrder.
+  const method = "jnt";
   return paid.map((o) => {
     const d = o.detail!;
     return {
       code: o.code,
       placedAt: o.placedAt.toISOString(),
-      stage: orderStage({ status: o.status, payment: o.payment, hasPendingProof: false, rejections: 0, method: "jnt" }),
-      method: "jnt",
+      stage: orderStage({ status: o.status, payment: o.payment, hasPendingProof: false, rejections: 0, method }),
+      method,
       items: o.items.map((i) => ({ name: i.name, variant: i.variant, image: byName.get(i.name)?.image ?? "", price: i.price, quantity: i.quantity })),
       subtotal: d.subtotal,
       shippingFee: d.shippingFee,

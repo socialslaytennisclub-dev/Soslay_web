@@ -1,7 +1,7 @@
 import { CircleAlert, CircleCheck, Clock, FileText, Hourglass, Info, PackageCheck, XCircle } from "lucide-react";
 import Link from "next/link";
 import { transferHowTo, verificationSla, type ShopBank } from "@/content/checkout";
-import { fmtDate, fmtDateTime, fmtDayDate, fmtTime, isJntCourier, MAX_REJECTIONS, orderMethodLabel, rp } from "@/lib/checkout";
+import { fmtDate, fmtDateTime, fmtDayDate, fmtTime, isJntCourier, JNT_TRACK_URL, MAX_REJECTIONS, orderMethodLabel, rp } from "@/lib/checkout";
 import { cx } from "@/lib/cx";
 import type { MyOrder, PickupSession } from "@/server/shop/types";
 import styles from "./Checkout.module.css";
@@ -264,7 +264,7 @@ export function OrderView({ order, pickupSessions, memberName, bank }: { order: 
               />
               {order.trackingNumber && (order.offline || order.method === "jnt") && <CopyButton value={order.trackingNumber} label="Salin no. resi" />}
               {(order.trackingUrl || jntTracking) && (
-                <a className={styles.linkButton} href={order.trackingUrl ?? "https://jet.co.id/track"} target="_blank" rel="noreferrer">
+                <a className={styles.linkButton} href={order.trackingUrl ?? JNT_TRACK_URL} target="_blank" rel="noreferrer">
                   Lacak pengiriman ›
                 </a>
               )}
@@ -349,6 +349,12 @@ function PaymentHistory({ order }: { order: MyOrder }) {
 /** "Lunas · Tunai" untuk order lama di luar website (metode bayar dicatat admin); tanpa metode → "Lunas". */
 const offlinePaidLabel = (order: MyOrder) => (order.paymentMethod ? `Lunas · ${order.paymentMethod}` : "Lunas");
 
+const cancelledEntry = (order: MyOrder): TimelineEntry => ({
+  title: "Pesanan dibatalkan",
+  detail: `${order.cancelledAt ? fmtDateTime(order.cancelledAt) + " · " : ""}${order.cancelReason ?? ""}`,
+  state: "rejected",
+});
+
 /** Timeline "Status pesanan" per opsi pengiriman (Figma 06 / 07). */
 function timeline(order: MyOrder): TimelineEntry[] {
   // Order lama di luar website (dicatat admin, mis. lewat WhatsApp): dibeli & dibayar langsung, tanpa bukti transfer.
@@ -361,7 +367,7 @@ function timeline(order: MyOrder): TimelineEntry[] {
 
   if (order.stage === "cancelled") {
     if (latest) entries.push({ title: "Bukti transfer diunggah", detail: fmtDateTime(latest.uploadedAt), state: "done" });
-    entries.push({ title: "Pesanan dibatalkan", detail: `${order.cancelledAt ? fmtDateTime(order.cancelledAt) + " · " : ""}${order.cancelReason ?? ""}`, state: "rejected" });
+    entries.push(cancelledEntry(order));
     return entries;
   }
 
@@ -391,7 +397,7 @@ function offlineTimeline(order: MyOrder): TimelineEntry[] {
     { title: offlinePaidLabel(order), detail: order.paidAt ? fmtDate(order.paidAt) : undefined, state: "done" },
   ];
   if (order.stage === "cancelled") {
-    entries.push({ title: "Pesanan dibatalkan", detail: `${order.cancelledAt ? fmtDateTime(order.cancelledAt) + " · " : ""}${order.cancelReason ?? ""}`, state: "rejected" });
+    entries.push(cancelledEntry(order));
     return entries;
   }
   const done = order.stage === "completed";

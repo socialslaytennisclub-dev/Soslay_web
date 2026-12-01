@@ -202,11 +202,11 @@ export function OrderSummaryCard({ order, chips }: { order: MyOrder; chips: Reac
 
 /** Chat admin via WhatsApp. Order lama (dicatat admin, tanpa transfer lewat website): pertanyaan soal pesanan. */
 export function HelpLink({ code, offline = false }: { code: string; offline?: boolean }) {
-  const message = offline ? `Halo admin Soslay, saya mau tanya soal pesanan #${code}.` : `Halo admin Soslay, saya ada kendala transfer untuk pesanan #${code}.`;
+  const [topic, label] = offline ? ["mau tanya soal", "Ada pertanyaan soal pesanan?"] : ["ada kendala transfer untuk", "Ada kendala transfer?"];
   return (
-    <a href={whatsappUrl(message)} target="_blank" rel="noreferrer" className={styles.helpLink}>
+    <a href={whatsappUrl(`Halo admin Soslay, saya ${topic} pesanan #${code}.`)} target="_blank" rel="noreferrer" className={styles.helpLink}>
       <MessageCircle size={18} />
-      <span>{offline ? "Ada pertanyaan soal pesanan? Chat admin via WhatsApp" : "Ada kendala transfer? Chat admin via WhatsApp"}</span>
+      <span>{label} Chat admin via WhatsApp</span>
       <ChevronRight size={16} />
     </a>
   );
