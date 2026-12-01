@@ -6,6 +6,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { getMemberSession } from "@/server/member/user";
 import { getShopCatalog } from "@/server/public/products";
 import { getWebsiteSessions } from "@/server/public/sessions";
+import { demoManualMyOrders } from "@/server/admin/demo-manual-orders";
 import { demoOrders, DEMO_RATES } from "./demo-store";
 import { getShopBank, toInstant } from "./settings";
 import type { CheckoutContext, MyOrder, MyOrderListItem, PickupSession, ProofView, Recipient } from "./types";
@@ -266,15 +267,15 @@ export async function toMyOrder(o: OrderRow): Promise<MyOrder> {
 export const getMyOrder = cache(async (code: string): Promise<MyOrder | null> => {
   if (!isSupabaseConfigured) {
     const o = demoOrders().get(code);
-    return o ? demoView(o) : null;
+    return o ? demoView(o) : ((await demoManualMyOrders()).find((m) => m.code === code) ?? null);
   }
   const { supabase, user } = await getMemberSession();
   if (!user) return null;
   await supabase.rpc("expire_shop_orders");
   const { data } = await supabase.from("orders").select(ORDER_COLUMNS).eq("code", code).eq("member_id", user.id)
-    // Order lama (channel manual) baru tampil ke member setelah selesai: halaman pesanan menganggap order offline
-    // sudah dibeli & dibayar langsung (tanpa alur bayar / upload bukti website).
-    .or("channel.neq.manual,status.eq.completed")
+    // Order lama (channel manual, dicatat admin — mis. order via WhatsApp) tampil ke member setelah lunas: Perlu
+    // dikirim, Dikirim (dengan resi) & Selesai. Yang belum lunas tidak — member tidak membayar lewat website.
+    .or("channel.neq.manual,payment_status.eq.paid")
     .maybeSingle();
   return data ? toMyOrder(data as unknown as OrderRow) : null;
 });
@@ -282,15 +283,15 @@ export const getMyOrder = cache(async (code: string): Promise<MyOrder | null> =>
 export const listMyOrders = cache(async (): Promise<MyOrderListItem[]> => {
   let orders: MyOrder[];
   if (!isSupabaseConfigured) {
-    orders = [...demoOrders().values()].map(demoView);
+    orders = [...[...demoOrders().values()].map(demoView), ...(await demoManualMyOrders())];
   } else {
     const { supabase, user } = await getMemberSession();
     if (!user) return [];
     await supabase.rpc("expire_shop_orders");
     const { data } = await supabase.from("orders").select(ORDER_COLUMNS).eq("member_id", user.id)
       // Order website (punya opsi pengiriman) + order lama di luar website yang tertaut ke akun ini (channel manual) —
-      // yang sudah selesai saja (order lama yang belum selesai dicatat admin sebagai Menunggu bayar / Dikirim / …).
-      .or("shipping_method.not.is.null,and(channel.eq.manual,status.eq.completed)")
+      // yang sudah lunas saja (sama dengan getMyOrder).
+      .or("shipping_method.not.is.null,and(channel.eq.manual,payment_status.eq.paid)")
       .order("placed_at", { ascending: false })
       .limit(30);
     orders = await Promise.all(((data ?? []) as unknown as OrderRow[]).map(toMyOrder));

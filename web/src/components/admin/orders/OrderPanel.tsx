@@ -68,6 +68,7 @@ function chatTemplate(order: OrderDetail, shop: OrderDetail["shop"], bank: ShopB
           products,
           total,
           courier: method === "jnt" ? SHIPPING_LABEL.jnt.short : method === "instant" ? `Instant (${INSTANT_COURIERS.join(" / ")})` : courier || "kurir",
+          member: Boolean(order.memberId),
         }),
       };
     case "shipped":
@@ -82,6 +83,7 @@ function chatTemplate(order: OrderDetail, shop: OrderDetail["shop"], bank: ShopB
           trackingLabel: method === "instant" ? "Driver / no. booking" : "No. resi",
           trackingUrl: shop?.trackingUrl ?? (method === "jnt" || isJntCourier(courier) ? JNT_TRACK_URL : null),
           eta: method === "instant" ? "hari ini" : jntEta,
+          member: Boolean(order.memberId),
         }),
       };
     case "completed":

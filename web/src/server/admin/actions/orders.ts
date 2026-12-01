@@ -307,6 +307,10 @@ async function recordManualDemo(input: ManualOrderInput, status: ManualOrderStat
     payment: rule.payment,
     status: rule.status,
     placedAt: at,
+    // Tanggal di halaman member (Pesanan saya): sama dengan RPC — bayar/kirim/selesai pada tanggal yang diisi admin.
+    paidAt: rule.payment === "paid" ? at.toISOString() : undefined,
+    shippedAt: status === "shipped" || status === "completed" ? at.toISOString() : undefined,
+    completedAt: status === "completed" ? at.toISOString() : undefined,
     detail: {
       paymentMethod: input.paymentMethod || null,
       channel: "manual",
@@ -331,7 +335,7 @@ function reviewManualDemo(code: string, review: PaymentReview): ActionResult {
   const o = demoManualOrders().get(code)!;
   if (!o.proof || o.status !== "pending") return fail("Tidak ada bukti yang menunggu verifikasi.");
   o.proof = null;
-  if (review.approve) Object.assign(o, { payment: "paid", status: "processing" });
+  if (review.approve) Object.assign(o, { payment: "paid", status: "processing", paidAt: new Date().toISOString() });
   refreshOrder(code);
   return done(review.approve ? `#${code} lunas → Perlu dikirim (mode demo).` : `Bukti #${code} ditolak → Menunggu bayar (mode demo).`);
 }
@@ -340,14 +344,14 @@ function updateManualDemo(code: string, update: OrderUpdate): ActionResult {
   const o = demoManualOrders().get(code)!;
   if (update.action === "ship") {
     if (o.payment !== "paid" || !["pending", "processing"].includes(o.status)) return fail("Order belum dibayar / sudah diproses.");
-    Object.assign(o, { status: "shipped", detail: { ...o.detail!, courier: update.courier, trackingNumber: update.tracking.trim().toUpperCase() || null } });
+    Object.assign(o, { status: "shipped", shippedAt: new Date().toISOString(), detail: { ...o.detail!, courier: update.courier, trackingNumber: update.tracking.trim().toUpperCase() || null } });
   } else if (update.action === "complete") {
     if (o.status !== "shipped") return fail("Hanya order yang sedang dikirim yang bisa diselesaikan.");
-    o.status = "completed";
+    Object.assign(o, { status: "completed", completedAt: new Date().toISOString() });
   } else if (update.action === "mark_paid") {
     if (o.status !== "pending" || o.payment !== "pending" || o.proof) return fail("Hanya order lama yang menunggu bayar yang bisa ditandai lunas.");
     if (update.paidOn < todayWib(o.placedAt)) return fail("Tanggal bayar tidak boleh sebelum tanggal order.");
-    Object.assign(o, { status: "processing", payment: "paid" });
+    Object.assign(o, { status: "processing", payment: "paid", paidAt: wibAt(update.paidOn, "12:00").toISOString() });
   } else if (update.action === "cancel") {
     if (!["pending", "processing"].includes(o.status)) return fail("Order yang sudah dikirim tidak bisa dibatalkan.");
     Object.assign(o, { status: "cancelled", payment: o.payment === "paid" ? "paid" : "failed", proof: null });

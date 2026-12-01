@@ -1,7 +1,7 @@
 import { CircleAlert, CircleCheck, Clock, FileText, Hourglass, Info, PackageCheck, XCircle } from "lucide-react";
 import Link from "next/link";
 import { transferHowTo, verificationSla, type ShopBank } from "@/content/checkout";
-import { fmtDate, fmtDateTime, fmtDayDate, fmtTime, MAX_REJECTIONS, orderMethodLabel, rp } from "@/lib/checkout";
+import { fmtDate, fmtDateTime, fmtDayDate, fmtTime, isJntCourier, MAX_REJECTIONS, orderMethodLabel, rp } from "@/lib/checkout";
 import { cx } from "@/lib/cx";
 import type { MyOrder, PickupSession } from "@/server/shop/types";
 import styles from "./Checkout.module.css";
@@ -23,6 +23,8 @@ export function OrderView({ order, pickupSessions, memberName, bank }: { order: 
   const crumbs = [{ label: "Shop", href: "/shop" }, { label: `Order #${order.code}`, href: `/akun/pesanan/${order.code}` }];
   const back = { label: "Order saya", href: "/akun/order#pesanan-saya" };
   const subtitle = `Pesanan #${order.code} · ${orderMethodLabel(order, "short")}`;
+  // Order lama (dicatat admin, mis. lewat WhatsApp): kurir diisi admin — tombol lacak J&T hanya bila kurirnya J&T.
+  const jntTracking = order.offline ? Boolean(order.courier && isJntCourier(order.courier)) : order.method === "jnt";
 
   const step = stage === "awaiting_payment" || stage === "reupload" ? 2 : stage === "awaiting_verification" ? 3 : stage === "completed" ? 5 : 4;
   const title = {
@@ -50,7 +52,7 @@ export function OrderView({ order, pickupSessions, memberName, bank }: { order: 
     <aside className={styles.aside}>
       {stage === "reupload" && <PaymentHistory order={order} />}
       <OrderSummaryCard order={order} chips={summaryChips} />
-      {stage !== "completed" && <HelpLink code={order.code} />}
+      {stage !== "completed" && <HelpLink code={order.code} offline={order.offline} />}
     </aside>
   );
 
@@ -166,9 +168,10 @@ export function OrderView({ order, pickupSessions, memberName, bank }: { order: 
     processing: {
       icon: <CircleCheck size={28} />,
       tone: styles.heroIconGreen,
-      title: "Pembayaran terverifikasi",
-      text:
-        order.method === "jnt"
+      title: order.offline ? "Pembayaran diterima" : "Pembayaran terverifikasi",
+      text: order.offline
+        ? "Terima kasih! Pembelianmu lewat admin Soslay sudah lunas dan sedang dikemas. Nomor resi muncul di halaman ini begitu paket dikirim."
+        : order.method === "jnt"
           ? "Terima kasih! Pesananmu sedang dikemas dan diserahkan ke J&T maks 2 hari kerja. Nomor resi akan muncul di halaman ini."
           : order.method === "instant"
             ? "Terima kasih! Admin memesan GoSend/GrabExpress ke titik lokasimu. Link lacak kurir akan muncul di halaman ini."
@@ -178,7 +181,11 @@ export function OrderView({ order, pickupSessions, memberName, bank }: { order: 
       icon: <PackageCheck size={28} />,
       tone: styles.heroIconGreen,
       title: order.method === "jnt" ? "Pesanan dalam perjalanan" : "Kurir sedang mengantar",
-      text: order.method === "jnt" ? "Lacak paketmu dengan nomor resi di bawah. Pesanan selesai otomatis 7 hari setelah dikirim." : "Pantau kurir lewat link lacak di bawah.",
+      text: order.offline
+        ? `Paketmu sudah dikirim admin Soslay.${order.trackingNumber ? " Lacak dengan nomor resi di bawah." : ""} Admin menandai pesanan selesai setelah paket kamu terima.`
+        : order.method === "jnt"
+          ? "Lacak paketmu dengan nomor resi di bawah. Pesanan selesai otomatis 7 hari setelah dikirim."
+          : "Pantau kurir lewat link lacak di bawah.",
     },
     ready_pickup: {
       icon: <PackageCheck size={28} />,
@@ -203,7 +210,7 @@ export function OrderView({ order, pickupSessions, memberName, bank }: { order: 
   const pickupLate = order.method === "pickup" && order.pickup?.late && !order.paidAt;
 
   return (
-    <CheckoutShell breadcrumb={crumbs} back={back} title={title} subtitle={subtitle} step={stage === "cancelled" ? 1 : step}>
+    <CheckoutShell breadcrumb={crumbs} back={back} title={title} subtitle={subtitle} step={order.offline ? null : stage === "cancelled" ? 1 : step}>
       <div className={styles.body}>
         <div className={styles.main}>
           <Card>
@@ -248,15 +255,15 @@ export function OrderView({ order, pickupSessions, memberName, bank }: { order: 
           )}
 
           {(order.trackingNumber || order.trackingUrl) && (
-            <Card title={order.method === "jnt" ? "Pengiriman J&T" : "Kurir Instant"}>
+            <Card title={order.offline ? "Pengiriman" : order.method === "jnt" ? "Pengiriman J&T" : "Kurir Instant"}>
               <KV
                 rows={[
                   ...(order.courier ? [["Kurir", order.courier] as [string, string]] : []),
                   ...(order.trackingNumber ? [["No. resi", order.trackingNumber] as [string, string]] : []),
                 ]}
               />
-              {order.trackingNumber && order.method === "jnt" && <CopyButton value={order.trackingNumber} label="Salin no. resi" />}
-              {(order.trackingUrl || order.method === "jnt") && (
+              {order.trackingNumber && (order.offline || order.method === "jnt") && <CopyButton value={order.trackingNumber} label="Salin no. resi" />}
+              {(order.trackingUrl || jntTracking) && (
                 <a className={styles.linkButton} href={order.trackingUrl ?? "https://jet.co.id/track"} target="_blank" rel="noreferrer">
                   Lacak pengiriman ›
                 </a>
@@ -298,7 +305,8 @@ export function OrderView({ order, pickupSessions, memberName, bank }: { order: 
             </Card>
           )}
 
-          {stage === "shipped" && order.method !== "pickup" && (
+          {/* Order lama diselesaikan admin (konfirmasi terima hanya untuk checkout website). */}
+          {stage === "shipped" && order.method !== "pickup" && !order.offline && (
             <div className={styles.actionsRow}>
               <ConfirmReceived code={order.code} />
             </div>
@@ -343,14 +351,8 @@ const offlinePaidLabel = (order: MyOrder) => (order.paymentMethod ? `Lunas · ${
 
 /** Timeline "Status pesanan" per opsi pengiriman (Figma 06 / 07). */
 function timeline(order: MyOrder): TimelineEntry[] {
-  // Order lama di luar website: dibeli & dibayar langsung, tanpa bukti transfer / pengiriman.
-  if (order.offline) {
-    return [
-      { title: "Dibeli langsung", detail: fmtDate(order.placedAt), state: "done" },
-      { title: offlinePaidLabel(order), detail: order.paidAt ? fmtDate(order.paidAt) : undefined, state: "done" },
-      { title: "Selesai", detail: "Dicatat admin Soslay", state: "done" },
-    ];
-  }
+  // Order lama di luar website (dicatat admin, mis. lewat WhatsApp): dibeli & dibayar langsung, tanpa bukti transfer.
+  if (order.offline) return offlineTimeline(order);
   const latest = order.proofs.find((p) => p.status !== "replaced");
   const paid = Boolean(order.paidAt);
   const shippedLabel = { jnt: "Dikirim via J&T Express", instant: "Diantar kurir Instant", pickup: "Siap diambil di Mabar Session" }[order.method];
@@ -378,5 +380,31 @@ function timeline(order: MyOrder): TimelineEntry[] {
     state: shipped ? "current" : order.stage === "completed" ? "done" : "todo",
   });
   entries.push({ title: order.method === "pickup" ? "Sudah diambil" : "Selesai", detail: order.completedAt ? fmtDateTime(order.completedAt) : undefined, state: order.stage === "completed" ? "done" : "todo" });
+  return entries;
+}
+
+/** Timeline order lama: lunas → dikemas → dikirim (resi) → selesai. Order Selesai tanpa kurir/resi (dicatat langsung
+ * sebagai Selesai) cukup 3 langkah. */
+function offlineTimeline(order: MyOrder): TimelineEntry[] {
+  const entries: TimelineEntry[] = [
+    { title: "Dibeli langsung", detail: fmtDate(order.placedAt), state: "done" },
+    { title: offlinePaidLabel(order), detail: order.paidAt ? fmtDate(order.paidAt) : undefined, state: "done" },
+  ];
+  if (order.stage === "cancelled") {
+    entries.push({ title: "Pesanan dibatalkan", detail: `${order.cancelledAt ? fmtDateTime(order.cancelledAt) + " · " : ""}${order.cancelReason ?? ""}`, state: "rejected" });
+    return entries;
+  }
+  const done = order.stage === "completed";
+  // Order Selesai yang dicatat tanpa kurir/resi = dibeli & diterima langsung (shipped_at tetap diisi RPC) — tanpa langkah kirim.
+  if (!done || order.courier || order.trackingNumber || order.trackingUrl) {
+    entries.push({ title: "Pesanan dikemas", state: order.stage === "processing" ? "current" : "done" });
+    const shippedDetail = [order.shippedAt ? fmtDate(order.shippedAt) : null, order.courier, order.trackingNumber ? `resi ${order.trackingNumber}` : null].filter(Boolean).join(" · ");
+    entries.push({
+      title: "Dikirim",
+      detail: order.stage === "processing" ? "Nomor resi tampil di sini" : shippedDetail || undefined,
+      state: order.stage === "shipped" ? "current" : done ? "done" : "todo",
+    });
+  }
+  entries.push({ title: "Selesai", detail: done ? (order.completedAt ? fmtDate(order.completedAt) : "Dicatat admin Soslay") : undefined, state: done ? "done" : "todo" });
   return entries;
 }

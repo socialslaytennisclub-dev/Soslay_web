@@ -123,8 +123,11 @@ export function orderPaymentReminderMessage(o: {
 /** "A", "A & B", "A, B & C" — nama produk dalam satu kalimat. */
 const joinNames = (names: string[]) => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`);
 
-/** Order lunas, sedang disiapkan (status Diproses / Perlu dikirim). */
-export function orderProcessingMessage(o: { name: string; code: string; products: string[]; total: string; courier: string }): string {
+/**
+ * Order lunas, sedang disiapkan (status Diproses / Perlu dikirim). `member` = pembeli punya akun → resi bisa dilihat
+ * di web app slayclub.id (Pesanan saya); tamu tanpa akun → resi dikirim lewat chat.
+ */
+export function orderProcessingMessage(o: { name: string; code: string; products: string[]; total: string; courier: string; member: boolean }): string {
   return [
     `${greetKak(o.name)} 👋`,
     "",
@@ -134,13 +137,18 @@ export function orderProcessingMessage(o: { name: string; code: string; products
     `💰 Total: ${o.total}`,
     "",
     "📦 Status: *Sedang diproses*",
-    `Pesanan Kakak sedang kami siapkan dan packing dengan rapi. Nomor resi akan kami kirimkan begitu paket diserahkan ke kurir ${o.courier}.`,
+    o.member
+      ? `Pesanan Kakak sedang kami siapkan dan packing dengan rapi. Nomor resi akan bisa dilihat di web app slayclub.id begitu paket diserahkan ke kurir ${o.courier}.`
+      : `Pesanan Kakak sedang kami siapkan dan packing dengan rapi. Nomor resi akan kami kirimkan begitu paket diserahkan ke kurir ${o.courier}.`,
     "",
     "Kalau ada pertanyaan, langsung balas chat ini aja ya Kak 🙌",
   ].join("\n");
 }
 
-/** Paket sudah diserahkan ke kurir (status Dikirim). Baris resi / link / estimasi dilewati bila datanya kosong. */
+/**
+ * Paket sudah diserahkan ke kurir (status Dikirim). Baris resi / link / estimasi dilewati bila datanya kosong.
+ * `member` = pembeli punya akun → status & resi juga bisa dicek di web app slayclub.id (Pesanan saya).
+ */
 export function orderShippedMessage(o: {
   name: string;
   code: string;
@@ -151,6 +159,7 @@ export function orderShippedMessage(o: {
   trackingLabel: string;
   trackingUrl: string | null;
   eta: string | null;
+  member: boolean;
 }): string {
   return [
     `${greetKak(o.name)} 🚚`,
@@ -161,6 +170,7 @@ export function orderShippedMessage(o: {
     `🚚 Kurir: ${o.courier}`,
     ...(o.tracking ? [`🔢 ${o.trackingLabel}: *${o.tracking}*`] : []),
     ...(o.trackingUrl ? ["", "Cek posisi paket di sini:", `👉 ${o.trackingUrl}`] : []),
+    ...(o.member ? ["", "Status pesanan & nomor resi juga bisa dilihat kapan saja di web app slayclub.id ya Kak."] : []),
     "",
     `${o.eta ? `Estimasi tiba: ${o.eta}. ` : ""}Kalau paket belum sampai${o.eta ? " sesuai estimasi" : ""} atau ada kendala di pengiriman, kabari kami ya Kak 🙏`,
   ].join("\n");

@@ -97,7 +97,7 @@ export type MyOrder = {
   completedAt: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
-  /** Order lama di luar checkout website (Admin Orders · Input order lama, channel manual) — tanpa pengiriman. */
+  /** Order lama di luar checkout website (Admin Orders · Input order lama, channel manual) — tampil ke member setelah lunas. */
   offline: boolean;
   /** Metode bayar order lama (mis. "Tunai"); order website memakai transfer bank. */
   paymentMethod: string | null;
