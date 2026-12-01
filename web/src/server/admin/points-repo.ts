@@ -96,27 +96,27 @@ function demoRedemptions(d: Dataset): RedemptionRow[] {
 }
 
 /** Riwayat poin demo: kehadiran (booking hadir) + belanja (order selesai) + penukaran. */
-function demoLedger(d: Dataset): Omit<LedgerEntry, "balanceAfter">[] {
-  const entries: Omit<LedgerEntry, "balanceAfter">[] = [];
+function demoLedger(d: Dataset): MemberLedgerEntry[] {
+  const entries: MemberLedgerEntry[] = [];
   const member = (id: string) => d.memberById.get(id);
   for (const b of d.bookings) {
     if (b.status !== "attended") continue;
     const s = d.sessionById.get(b.sessionId);
     const m = member(b.memberId);
     if (!s || !m || !s.pointsPerAttendance) continue;
-    entries.push({ id: `a-${b.sessionId}-${b.memberId}`, at: s.endsAt.toISOString(), memberId: m.id, memberName: m.fullName, memberTier: d.stats(m.id).tier, reason: "attendance", note: `${s.title} · ${s.venueName}`, delta: s.pointsPerAttendance, by: "Check-in" });
+    entries.push({ id: `a-${b.sessionId}-${b.memberId}`, at: s.endsAt.toISOString(), memberId: m.id, memberName: m.fullName, memberTier: d.stats(m.id).tier, reason: "attendance", note: `Hadir di sesi · ${s.title}`, delta: s.pointsPerAttendance, by: "Check-in", sessionId: s.id });
   }
   for (const o of d.orders) {
     const m = member(o.memberId);
     const pts = Math.floor(o.total / DEFAULT_RULES.rupiahPerPoint);
     if (o.status !== "completed" || !m || pts <= 0) continue;
-    entries.push({ id: `o-${o.code}`, at: o.placedAt.toISOString(), memberId: m.id, memberName: m.fullName, memberTier: d.stats(m.id).tier, reason: "purchase", note: `Belanja #${o.code}`, delta: pts, by: "Sistem" });
+    entries.push({ id: `o-${o.code}`, at: o.placedAt.toISOString(), memberId: m.id, memberName: m.fullName, memberTier: d.stats(m.id).tier, reason: "purchase", note: `Belanja #${o.code}`, delta: pts, by: "Sistem", sessionId: null });
   }
   for (const r of demoRedemptions(d)) {
     const m = member(r.member_id);
     if (!m || (r.status !== "approved" && r.status !== "fulfilled")) continue;
     const reward = DEMO_REWARDS.find((x) => x.id === r.reward_id)!;
-    entries.push({ id: `r-${r.code}`, at: r.handled_at!, memberId: m.id, memberName: m.fullName, memberTier: d.stats(m.id).tier, reason: "redeem", note: `Tukar ${reward.name} (#${r.code})`, delta: -r.points, by: "Rara" });
+    entries.push({ id: `r-${r.code}`, at: r.handled_at!, memberId: m.id, memberName: m.fullName, memberTier: d.stats(m.id).tier, reason: "redeem", note: `Tukar ${reward.name} (#${r.code})`, delta: -r.points, by: "Rara", sessionId: null });
   }
   return entries;
 }
@@ -276,14 +276,33 @@ export const LEDGER_PAGE = 50;
 
 type LedgerRow = {
   id: number; member_id: string; delta: number; reason: PointsReason; note: string | null; booking_id: string | null;
-  created_at: string; staff_members: { full_name: string } | null;
+  session_id: string | null; created_at: string; staff_members: { full_name: string } | null;
 };
+const LEDGER_COLUMNS = "id, member_id, delta, reason, note, booking_id, session_id, created_at, staff_members(full_name)";
+
+function toLedgerEntry(d: Dataset, row: LedgerRow): MemberLedgerEntry {
+  return {
+    id: String(row.id),
+    at: row.created_at,
+    memberId: row.member_id,
+    memberName: d.memberById.get(row.member_id)?.fullName ?? "Member dihapus",
+    memberTier: d.stats(row.member_id).tier,
+    reason: row.reason,
+    note: row.note ?? "",
+    delta: row.delta,
+    by: row.staff_members?.full_name.split(" ")[0] ?? (row.booking_id ? "Check-in" : "Sistem"),
+    sessionId: row.session_id,
+  };
+}
+
+/** Ledger demo semua member — dibangun sekali per request. */
+const demoLedgerAll = cache(async () => demoLedger(await getDataset()));
 
 /** Transaksi terbaru (semua alasan) + saldo setelah tiap transaksi. */
 const loadLedger = cache(async (): Promise<{ entries: LedgerEntry[]; total: number }> => {
   const d = await getDataset();
   if (!d.live) {
-    const sorted = demoLedger(d).sort((a, b) => a.at.localeCompare(b.at));
+    const sorted = [...(await demoLedgerAll())].sort((a, b) => a.at.localeCompare(b.at));
     const running = new Map<string, number>();
     const entries = sorted.map((e) => {
       const balanceAfter = (running.get(e.memberId) ?? 0) + e.delta;
@@ -296,7 +315,7 @@ const loadLedger = cache(async (): Promise<{ entries: LedgerEntry[]; total: numb
   const supabase = await createSupabaseServerClient();
   const { data, error, count } = await supabase
     .from("points_ledger")
-    .select("id, member_id, delta, reason, note, booking_id, created_at, staff_members(full_name)", { count: "exact" })
+    .select(LEDGER_COLUMNS, { count: "exact" })
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
     .limit(1000);
@@ -304,24 +323,34 @@ const loadLedger = cache(async (): Promise<{ entries: LedgerEntry[]; total: numb
   // Baris terbaru diambil utuh → saldo setelah transaksi = saldo sekarang − transaksi yang lebih baru.
   const newer = new Map<string, number>();
   const entries = ((data ?? []) as unknown as LedgerRow[]).map((row) => {
-    const m = d.memberById.get(row.member_id);
     const later = newer.get(row.member_id) ?? 0;
     newer.set(row.member_id, later + row.delta);
-    return {
-      id: String(row.id),
-      at: row.created_at,
-      memberId: row.member_id,
-      memberName: m?.fullName ?? "Member dihapus",
-      memberTier: d.stats(row.member_id).tier,
-      reason: row.reason,
-      note: row.note ?? "",
-      delta: row.delta,
-      balanceAfter: d.stats(row.member_id).pointsBalance - later,
-      by: row.staff_members?.full_name.split(" ")[0] ?? (row.booking_id ? "Check-in" : "Sistem"),
-    };
+    return { ...toLedgerEntry(d, row), balanceAfter: d.stats(row.member_id).pointsBalance - later };
   });
   return { entries, total: count ?? entries.length };
 });
+
+/** Transaksi ledger satu member + sesinya (kehadiran & bonus juara tercatat per sesi). */
+export type MemberLedgerEntry = Omit<LedgerEntry, "balanceAfter"> & { sessionId: string | null };
+
+/**
+ * Riwayat Slay Point satu member (tab Aktivitas detail member), terbaru dulu — sumber sama dengan ledger
+ * Slay Point & Reward. Gagal dimuat → null, supaya layar bisa membedakan "gagal" dari "belum ada".
+ */
+export async function memberLedger(memberId: string, limit: number, exclude: PointsReason[] = []): Promise<MemberLedgerEntry[] | null> {
+  const d = await getDataset();
+  if (!d.live) {
+    return (await demoLedgerAll())
+      .filter((e) => e.memberId === memberId && !exclude.includes(e.reason))
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, limit);
+  }
+  const supabase = await createSupabaseServerClient();
+  let query = supabase.from("points_ledger").select(LEDGER_COLUMNS).eq("member_id", memberId);
+  if (exclude.length) query = query.not("reason", "in", `(${exclude.join(",")})`);
+  const { data, error } = await query.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit);
+  return error ? null : ((data ?? []) as unknown as LedgerRow[]).map((row) => toLedgerEntry(d, row));
+}
 
 export async function listLedger(reason?: PointsReason, limit = LEDGER_PAGE): Promise<{ entries: LedgerEntry[]; total: number; matching: number }> {
   const { entries, total } = await loadLedger();

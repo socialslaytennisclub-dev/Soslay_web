@@ -3,10 +3,11 @@ import { cache } from "react";
 import { findProduct } from "@/content/products";
 import { toMemberKudos } from "@/lib/kudos";
 import { DEMO_MEMBER_KUDOS } from "../kudos-demo";
-import { LEVEL_LABEL } from "@/lib/admin-labels";
+import { formatPoints, LEVEL_LABEL, POINTS_REASON_LABEL } from "@/lib/admin-labels";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { getDataset, orderCustomer, type DataMember, type Dataset } from "./dataset";
+import { memberLedger, type MemberLedgerEntry } from "./points-repo";
 import { displayStatus } from "./session-rows";
 import { countSegmentsLive, listMembersLive, sidebarCountsLive } from "./member-list";
 import { jakartaWeekStart, TIERS } from "./demo-data";
@@ -23,6 +24,7 @@ import type {
   MemberSpendItem,
   MembersQuery,
   MembersResult,
+  MemberActivity,
   MemberTimelineItem,
   OverviewData,
   Segment,
@@ -377,6 +379,91 @@ async function loadNotes(memberId: string): Promise<MemberNote[]> {
   }));
 }
 
+const TIMELINE_LIMIT = 30;
+const SESSION_WHEN = new Intl.DateTimeFormat("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+
+const pointsBadge = (delta: number): MemberTimelineItem["badge"] => ({ label: formatPoints(delta, true), tone: delta > 0 ? "lime" : "pink" });
+
+/**
+ * Satu transaksi Slay Point → baris riwayat. Catatan ledger berbentuk "<asal> · <sesi / rincian>"
+ * (mis. "Bonus juara #1 · Mabar Sore", "Review sesi · Mabar Sore") → asal jadi judul, sisanya keterangan.
+ * Kehadiran "Hadir di sesi · <judul>" → "Hadir di <judul>" (data lama tanpa judul tetap "Hadir di sesi").
+ */
+function pointsTimelineItem(e: MemberLedgerEntry): MemberTimelineItem {
+  const [head, ...rest] = e.note.replace(/^Hadir di sesi · /, "Hadir di ").split(" · ");
+  const who = e.by === "Sistem" || e.by === "Check-in" ? "otomatis" : `oleh ${e.by}`;
+  return {
+    kind: "points",
+    title: head.trim() || POINTS_REASON_LABEL[e.reason],
+    detail: [...rest, `Slay Point ${POINTS_REASON_LABEL[e.reason].toLowerCase()} · ${who}`].join(" · "),
+    at: e.at,
+    badge: pointsBadge(e.delta),
+  };
+}
+
+/**
+ * Isi tab Aktivitas (hanya dimuat di tab itu).
+ *  · points — transaksi Slay Point terbaru, termasuk kehadiran.
+ *  · all — booking, kehadiran, order & tier, ditambah Slay Point selain kehadiran & belanja (keduanya sudah tampil
+ *    sebagai "Hadir di …" / "Membeli …"). Badge kehadiran = nominal di ledger (poin sesi saat ini bila belum tercatat).
+ * failed = riwayat poin gagal dimuat (layar memberi tahu, bukan menampilkannya sebagai kosong).
+ */
+export async function getMemberActivity(id: string, view: MemberActivity["view"]): Promise<MemberActivity> {
+  if (view === "points") {
+    const ledger = await memberLedger(id, TIMELINE_LIMIT);
+    return { view, items: (ledger ?? []).map(pointsTimelineItem), failed: ledger === null };
+  }
+  // Dua kali batas: kehadiran ikut terambil (untuk badge), sisanya cukup untuk TIMELINE_LIMIT baris terbaru.
+  const [d, ledger] = await Promise.all([getDataset(), memberLedger(id, 2 * TIMELINE_LIMIT, ["purchase"])]);
+  const earned = new Map<string, number>();
+  const items: MemberTimelineItem[] = [];
+  for (const e of ledger ?? []) {
+    if (e.reason !== "attendance") items.push(pointsTimelineItem(e));
+    else if (e.sessionId) earned.set(e.sessionId, e.delta);
+  }
+
+  const bookings = d
+    .bookingsOf(id)
+    .flatMap((booking) => {
+      const session = d.sessionById.get(booking.sessionId);
+      return session ? [{ booking, session }] : [];
+    })
+    .sort((a, b) => b.session.startsAt.getTime() - a.session.startsAt.getTime());
+  for (const { booking, session } of bookings.slice(0, TIMELINE_LIMIT)) {
+    const detail = `${session.venueName} · ${SESSION_WHEN.format(session.startsAt)}`;
+    const at = session.startsAt.toISOString();
+    if (booking.status === "registered") {
+      items.push({ kind: "booking", title: `Booking ${session.title}`, detail, at: booking.createdAt.toISOString(), badge: { label: "Terdaftar", tone: "indigo" } });
+    } else if (booking.status === "attended") {
+      items.push({ kind: "attended", title: `Hadir di ${session.title}`, detail, at, badge: pointsBadge(earned.get(session.id) ?? session.pointsPerAttendance) });
+    } else if (booking.status === "no_show") {
+      items.push({ kind: "no_show", title: `Tidak hadir ${session.title}`, detail, at, badge: { label: "No-show", tone: "pink" } });
+    }
+  }
+  for (const order of d.ordersOf(id).slice(0, 3)) {
+    items.push({
+      kind: "purchase",
+      title: `Membeli ${order.items[0].name}`,
+      detail: `Order #${order.code} · Rp${order.total.toLocaleString("id-ID")}`,
+      at: order.placedAt.toISOString(),
+      badge: { label: order.payment === "paid" ? "Lunas" : "Menunggu", tone: order.payment === "paid" ? "lime" : "neutral" },
+    });
+  }
+  const tier = d.memberById.has(id) ? d.stats(id).tier : "basic";
+  if (tier !== "basic") {
+    const tierInfo = TIERS.find((t) => t.tier === tier)!;
+    items.push({
+      kind: "tier",
+      title: `Naik tier ke ${tierInfo.label}`,
+      detail: `Mencapai ${tierInfo.minPoints.toLocaleString("id-ID")} Slay Point`,
+      at: new Date(d.now.getTime() - 25 * DAY).toISOString(),
+      badge: { label: "Tier", tone: "neutral" },
+    });
+  }
+  items.sort((a, b) => b.at.localeCompare(a.at));
+  return { view, items: items.slice(0, TIMELINE_LIMIT), failed: ledger === null };
+}
+
 /** cache(): generateMetadata & halaman memanggilnya di request yang sama — query cukup sekali. */
 export const getMember = cache(async (id: string): Promise<MemberDetail | null> => {
   const d = await getDataset();
@@ -391,39 +478,6 @@ export const getMember = cache(async (id: string): Promise<MemberDetail | null> 
     .map((b) => ({ booking: b, session: d.sessionById.get(b.sessionId)! }))
     .sort((a, b) => b.session.startsAt.getTime() - a.session.startsAt.getTime());
 
-  const timeline: MemberTimelineItem[] = [];
-  for (const { booking, session } of memberBookings.slice(0, 8)) {
-    const when = `${session.venueName} · ${new Intl.DateTimeFormat("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).format(session.startsAt)}`;
-    if (booking.status === "registered") {
-      timeline.push({ kind: "booking", title: `Booking ${session.title}`, detail: when, at: booking.createdAt.toISOString(), badge: { label: "Terdaftar", tone: "indigo" } });
-    } else if (booking.status === "attended") {
-      timeline.push({ kind: "attended", title: `Hadir di ${session.title}`, detail: when, at: session.startsAt.toISOString(), badge: { label: `+${session.pointsPerAttendance} pts`, tone: "lime" } });
-    } else if (booking.status === "no_show") {
-      timeline.push({ kind: "no_show", title: `Tidak hadir ${session.title}`, detail: when, at: session.startsAt.toISOString(), badge: { label: "No-show", tone: "pink" } });
-    }
-  }
-  for (const order of d.ordersOf(id).slice(0, 3)) {
-    timeline.push({
-      kind: "purchase",
-      title: `Membeli ${order.items[0].name}`,
-      detail: `Order #${order.code} · Rp${order.total.toLocaleString("id-ID")}`,
-      at: order.placedAt.toISOString(),
-      badge: { label: order.payment === "paid" ? "Lunas" : "Menunggu", tone: order.payment === "paid" ? "lime" : "neutral" },
-    });
-  }
-  if (stats.tier !== "basic") {
-    const tierInfo = TIERS.find((t) => t.tier === stats.tier)!;
-    timeline.push({
-      kind: "tier",
-      title: `Naik tier ke ${tierInfo.label}`,
-      detail: `Mencapai ${tierInfo.minPoints.toLocaleString("id-ID")} Slay Point`,
-      at: new Date(d.now.getTime() - 25 * DAY).toISOString(),
-      badge: { label: "Tier", tone: "neutral" },
-    });
-  }
-  timeline.sort((a, b) => b.at.localeCompare(a.at));
-
-  const due = stats.sessionsAttended + stats.noShows;
   const [spend, notes] = await Promise.all([
     loadSpend(d, id),
     d.live
@@ -434,6 +488,8 @@ export const getMember = cache(async (id: string): Promise<MemberDetail | null> 
             : [],
         ),
   ]);
+
+  const due = stats.sessionsAttended + stats.noShows;
   return {
     ...list,
     phone: member.phone,
@@ -447,7 +503,6 @@ export const getMember = cache(async (id: string): Promise<MemberDetail | null> 
     attendanceRate: due ? Math.round((stats.sessionsAttended / due) * 100) : 0,
     spend,
     pointsEarned: stats.pointsEarned,
-    timeline: timeline.slice(0, 8),
     bookings: memberBookings.slice(0, 8).map(({ booking, session }) => ({
       sessionTitle: session.title,
       venueName: session.venueName,

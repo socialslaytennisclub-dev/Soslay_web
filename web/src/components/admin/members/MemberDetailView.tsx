@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Avatar } from "@/components/ui";
+import { cx } from "@/lib/cx";
 import { displayPhone, waNumber } from "@/lib/wa-invite";
 import { LEVEL_LABEL, MEMBER_STATUS_LABEL, SPEND_KIND_LABEL, formatRupiahPlain, formatRupiahShort, formatShortDate } from "@/lib/admin-labels";
 import { topKudos } from "@/lib/kudos";
@@ -7,7 +8,7 @@ import { instagramUsername } from "@/lib/text";
 import { instagramProfileUrl } from "@/content/social";
 import { levelSummary, ntrpText } from "@/lib/player-level";
 import type { MemberRating } from "@/server/admin/player-ratings";
-import type { MemberDetail, MemberKudosSummary, MemberReviewList, MemberSpend, MemberSpendItem, MemberTimelineItem } from "@/server/admin/types";
+import type { MemberActivity, MemberDetail, MemberKudosSummary, MemberReviewList, MemberSpend, MemberSpendItem, MemberTimelineItem } from "@/server/admin/types";
 import { AdminIcon, type AdminIconName } from "../ui/AdminIcon";
 import { AdminButton, Badge, BookingBadge, Card, desktopOnlyClass, MobileCard, MobileCardList, PaymentBadge, TierBadge } from "../ui/AdminUI";
 import type { LoginEmailStatus } from "@/server/admin/login-email";
@@ -16,7 +17,29 @@ import { ChangeLoginEmailButton } from "./ChangeLoginEmailButton";
 import { MemberNotes } from "./MemberNotes";
 import { ASPECTS, stars } from "../activities/SessionReviews";
 import reviewStyles from "../activities/SessionReviews.module.css";
+import pointsStyles from "../points/Points.module.css";
 import styles from "./MemberDetail.module.css";
+
+/** Tab Aktivitas: Semua / Slay Point (?lihat=poin). */
+const ACTIVITY_VIEWS: Record<MemberActivity["view"], { label: string; query: string; title: string; subtitle: string; failed: string; empty: string }> = {
+  all: {
+    label: "Semua",
+    query: "",
+    title: "Riwayat aktivitas",
+    subtitle: "Semua interaksi member dengan Soslay",
+    failed: "Sebagian riwayat Slay Point gagal dimuat.",
+    empty: "Belum ada aktivitas.",
+  },
+  points: {
+    label: "Slay Point",
+    query: "&lihat=poin",
+    title: "Riwayat Slay Point",
+    subtitle: "Asal setiap poin: kehadiran, bonus juara, review, kudos, belanja & penukaran",
+    failed: "Riwayat Slay Point gagal dimuat.",
+    empty: "Belum ada transaksi Slay Point.",
+  },
+};
+const ACTIVITY_VIEW_KEYS = Object.keys(ACTIVITY_VIEWS) as MemberActivity["view"][];
 
 const TIMELINE_ICON: Record<MemberTimelineItem["kind"], AdminIconName> = {
   booking: "calendar-dots",
@@ -25,6 +48,7 @@ const TIMELINE_ICON: Record<MemberTimelineItem["kind"], AdminIconName> = {
   tier: "crown-simple",
   no_show: "warning-circle",
   profile: "user",
+  points: "hand-coins",
 };
 
 const SPEND_KIND: Record<MemberSpendItem["kind"], { label: string; icon: AdminIconName }> = {
@@ -250,6 +274,7 @@ export function MemberDetailView({
   reviews = null,
   ratings = null,
   loginEmail,
+  activity,
 }: {
   member: MemberDetail;
   bookable: { id: string; label: string }[];
@@ -262,6 +287,8 @@ export function MemberDetailView({
   ratings?: MemberRating[] | null;
   /** Diisi hanya untuk staf dengan izin members edit → tombol "Ganti email login". `undefined` = tombol disembunyikan. */
   loginEmail?: { status: LoginEmailStatus };
+  /** Isi tab Aktivitas (semua interaksi, atau Slay Point saja lewat ?lihat=poin) — hanya dimuat di tab itu. */
+  activity?: MemberActivity | null;
 }) {
   const stats: { label: string; value: string }[] = [
     { label: "Sesi diikuti", value: String(member.sessionsAttended) },
@@ -433,11 +460,35 @@ export function MemberDetailView({
         </div>
       )}
 
-      {tab === "aktivitas" && (
+      {tab === "aktivitas" && activity && (
         <div className={styles.panel}>
-          <Card title="Riwayat aktivitas" subtitle="Semua interaksi member dengan Soslay" action={<Badge tone="indigo">Terbaru</Badge>}>
+          <Card
+            title={ACTIVITY_VIEWS[activity.view].title}
+            subtitle={ACTIVITY_VIEWS[activity.view].subtitle}
+            action={
+              <nav className={cx(pointsStyles.pills, styles.viewPills)} aria-label="Tampilkan riwayat">
+                {ACTIVITY_VIEW_KEYS.map((view) => (
+                  <Link
+                    key={view}
+                    href={`/admin/members/${member.id}?tab=aktivitas${ACTIVITY_VIEWS[view].query}`}
+                    scroll={false}
+                    replace
+                    className={cx(pointsStyles.pill, styles.viewPill, activity.view === view && pointsStyles.pillActive)}
+                    aria-current={activity.view === view ? "page" : undefined}
+                  >
+                    {ACTIVITY_VIEWS[view].label}
+                  </Link>
+                ))}
+              </nav>
+            }
+          >
             <ol className={styles.timeline}>
-              {member.timeline.map((item, i) => (
+              {activity.failed && (
+                <li className={styles.emptyNote} role="status">
+                  {ACTIVITY_VIEWS[activity.view].failed} Muat ulang halaman untuk mencoba lagi.
+                </li>
+              )}
+              {activity.items.map((item, i) => (
                 <li key={`${item.kind}-${i}`} className={styles.timelineItem}>
                   <span className={styles.timelineIcon}>
                     <AdminIcon name={TIMELINE_ICON[item.kind]} size={16} />
@@ -454,7 +505,7 @@ export function MemberDetailView({
                   </div>
                 </li>
               ))}
-              {member.timeline.length === 0 && <li className={styles.emptyNote}>Belum ada aktivitas.</li>}
+              {!activity.failed && activity.items.length === 0 && <li className={styles.emptyNote}>{ACTIVITY_VIEWS[activity.view].empty}</li>}
             </ol>
           </Card>
         </div>

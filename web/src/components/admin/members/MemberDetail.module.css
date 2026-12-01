@@ -658,3 +658,15 @@
 .factLink:hover {
   color: var(--color-navy-900);
 }
+
+/* Tab Aktivitas: Semua / Slay Point — pil Slay Point & Reward (Points.module.css), versi kecil. */
+.viewPills {
+  flex-shrink: 0;
+}
+
+/* Diawali .viewPills supaya selalu menang atas .pill, apa pun urutan file CSS dimuat. */
+.viewPills .viewPill {
+  padding: var(--space-4) var(--space-12);
+  font-size: 13px;
+  white-space: nowrap;
+}
