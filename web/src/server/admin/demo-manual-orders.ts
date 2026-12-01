@@ -9,7 +9,14 @@ import type { ManualProof } from "./types";
  * Mode demo (tanpa Supabase): order lama dari "Input order lama" disimpan di memori proses `next dev`, supaya
  * alur per tab (Verifikasi, Perlu dikirim, …) bisa dicoba lokal. Hilang saat server restart.
  */
-export type DemoManualOrder = DataOrder & { proof: ManualProof | null; paidAt?: string; shippedAt?: string; completedAt?: string };
+export type DemoManualOrder = DataOrder & {
+  proof: ManualProof | null;
+  paidAt?: string;
+  shippedAt?: string;
+  completedAt?: string;
+  cancelledAt?: string;
+  cancelReason?: string;
+};
 
 const g = globalThis as typeof globalThis & { __soslayDemoManualOrders?: Map<string, DemoManualOrder> };
 const store: Map<string, DemoManualOrder> = (g.__soslayDemoManualOrders ??= new Map());
@@ -18,7 +25,8 @@ export const demoManualOrders = (): Map<string, DemoManualOrder> => store;
 
 /**
  * Mode demo: order lama yang sudah lunas → tampilan "Pesanan saya" (sama dengan aturan live: order lama tampil ke
- * member setelah lunas). Demo hanya punya satu member, jadi semua order lama lunas ikut tampil.
+ * member setelah lunas). Demo hanya punya satu member dan pencarian member di form tidak jalan tanpa Supabase (order
+ * lama demo selalu tercatat sebagai tamu), jadi semua order lama lunas ikut tampil — supaya alurnya bisa dicek lokal.
  */
 export async function demoManualMyOrders(): Promise<MyOrder[]> {
   const paid = [...store.values()].filter((o) => o.payment === "paid");
@@ -53,8 +61,8 @@ export async function demoManualMyOrders(): Promise<MyOrder[]> {
       paidAt: o.paidAt ?? null,
       shippedAt: o.shippedAt ?? null,
       completedAt: o.completedAt ?? null,
-      cancelledAt: null,
-      cancelReason: null,
+      cancelledAt: o.cancelledAt ?? null,
+      cancelReason: o.cancelReason ?? null,
       offline: true,
       paymentMethod: d.paymentMethod,
     };

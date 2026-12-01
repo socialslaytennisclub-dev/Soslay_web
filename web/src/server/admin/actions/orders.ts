@@ -354,7 +354,7 @@ function updateManualDemo(code: string, update: OrderUpdate): ActionResult {
     Object.assign(o, { status: "processing", payment: "paid", paidAt: wibAt(update.paidOn, "12:00").toISOString() });
   } else if (update.action === "cancel") {
     if (!["pending", "processing"].includes(o.status)) return fail("Order yang sudah dikirim tidak bisa dibatalkan.");
-    Object.assign(o, { status: "cancelled", payment: o.payment === "paid" ? "paid" : "failed", proof: null });
+    Object.assign(o, { status: "cancelled", payment: o.payment === "paid" ? "paid" : "failed", proof: null, cancelledAt: new Date().toISOString(), cancelReason: update.reason.trim() });
   } else return fail("Order lama tidak punya opsi Pickup.");
   refreshOrder(code);
   return done(`#${code} diperbarui (mode demo).`);

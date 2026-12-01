@@ -273,9 +273,10 @@ export const getMyOrder = cache(async (code: string): Promise<MyOrder | null> =>
   if (!user) return null;
   await supabase.rpc("expire_shop_orders");
   const { data } = await supabase.from("orders").select(ORDER_COLUMNS).eq("code", code).eq("member_id", user.id)
-    // Order lama (channel manual, dicatat admin — mis. order via WhatsApp) tampil ke member setelah lunas: Perlu
-    // dikirim, Dikirim (dengan resi) & Selesai. Yang belum lunas tidak — member tidak membayar lewat website.
-    .or("channel.neq.manual,payment_status.eq.paid")
+    // Sama dengan listMyOrders: order website / tukar poin (punya opsi pengiriman) + order lama (channel manual, dicatat
+    // admin — mis. order via WhatsApp) setelah lunas: Perlu dikirim, Dikirim (dengan resi) & Selesai. Order lama yang
+    // belum lunas tidak — member tidak membayar lewat website. Order Kuy tidak tampil.
+    .or("shipping_method.not.is.null,and(channel.eq.manual,payment_status.eq.paid)")
     .maybeSingle();
   return data ? toMyOrder(data as unknown as OrderRow) : null;
 });

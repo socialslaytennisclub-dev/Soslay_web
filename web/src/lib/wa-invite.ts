@@ -124,7 +124,8 @@ export function orderPaymentReminderMessage(o: {
 const joinNames = (names: string[]) => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`);
 
 /**
- * Order lunas, sedang disiapkan (status Diproses / Perlu dikirim). `member` = pembeli punya akun → resi bisa dilihat
+ * Order lunas, sedang disiapkan (status Diproses / Perlu dikirim). `courier` kosong (order lama tanpa kurir) → "ke
+ * kurir" saja. `member` = pembeli punya akun → resi bisa dilihat
  * di web app slayclub.id (Pesanan saya); tamu tanpa akun → resi dikirim lewat chat.
  */
 export function orderProcessingMessage(o: { name: string; code: string; products: string[]; total: string; courier: string; member: boolean }): string {
@@ -137,9 +138,7 @@ export function orderProcessingMessage(o: { name: string; code: string; products
     `💰 Total: ${o.total}`,
     "",
     "📦 Status: *Sedang diproses*",
-    o.member
-      ? `Pesanan Kakak sedang kami siapkan dan packing dengan rapi. Nomor resi akan bisa dilihat di web app slayclub.id begitu paket diserahkan ke kurir ${o.courier}.`
-      : `Pesanan Kakak sedang kami siapkan dan packing dengan rapi. Nomor resi akan kami kirimkan begitu paket diserahkan ke kurir ${o.courier}.`,
+    `Pesanan Kakak sedang kami siapkan dan packing dengan rapi. Nomor resi akan ${o.member ? "bisa dilihat di web app slayclub.id" : "kami kirimkan"} begitu paket diserahkan ke kurir${o.courier ? ` ${o.courier}` : ""}.`,
     "",
     "Kalau ada pertanyaan, langsung balas chat ini aja ya Kak 🙌",
   ].join("\n");
