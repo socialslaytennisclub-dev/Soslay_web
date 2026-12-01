@@ -4,9 +4,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { formatRupiahPlain, TIER_LABEL } from "@/lib/admin-labels";
-import { fmtDate, fmtDayDate, fmtTime, isJntCourier, JNT_TRACK_URL, MAX_REJECTIONS, REJECT_REASONS, SHIPPING_LABEL, STAGE, trackingUrlError, type StageTone } from "@/lib/checkout";
+import { fmtDate, fmtDayDate, fmtTime, isJntCourier, JNT_TRACK_URL, MAX_REJECTIONS, pointsFor, REJECT_REASONS, SHIPPING_LABEL, STAGE, trackingUrlError, type StageTone } from "@/lib/checkout";
 import { displayPhone, orderCompletedMessage, orderPaymentReminderMessage, orderProcessingMessage, orderShippedMessage, waLink, waNumber } from "@/lib/wa-invite";
 import type { ShopBank } from "@/content/checkout";
+import { dateLabel, todayWib } from "@/lib/finance/format";
 import { reviewPayment, updateOrder, type OrderUpdate } from "@/server/admin/actions/orders";
 import type { OrderDetail } from "@/server/admin/types";
 import { AdminIcon } from "../ui/AdminIcon";
@@ -103,6 +104,8 @@ export function OrderPanel({ order, closeHref, bank, jntEta }: { order: OrderDet
     else if (!isJntCourier(next) && trackingUrl === JNT_TRACK_URL) setTrackingUrl("");
   };
   const [funds, setFunds] = useState(false);
+  // Tanggal bayar order lama yang ditandai lunas (Keuangan & aturan go-live memakai tanggal ini).
+  const [paidOn, setPaidOn] = useState(() => todayWib());
   const [rejectOpen, setRejectOpen] = useState(false);
   const [saving, start] = useTransition();
   const ref = useRef<HTMLElement>(null);
@@ -114,6 +117,9 @@ export function OrderPanel({ order, closeHref, bank, jntEta }: { order: OrderDet
   const canShip = order.status === "processing" || (order.status === "pending" && order.payment === "paid");
   const waPhone = waNumber(order.customerPhone);
   const proof = shop?.proofs.find((p) => p.status === "pending");
+  // Order lama (Input order lama) yang perlu diverifikasi: data transfer dicatat admin, tanpa file bukti.
+  const manualProof = order.manualProof;
+  const isManual = order.channel === "Input manual (order lama)";
   const chat = chatTemplate(order, shop, bank, jntEta);
   const chatHref = (chat && waLink(order.customerPhone, chat.text)) || (waPhone ? `https://wa.me/${waPhone}` : null);
 
@@ -256,6 +262,32 @@ export function OrderPanel({ order, closeHref, bank, jntEta }: { order: OrderDet
         </>
       )}
 
+      {manualProof && (
+        <section className={styles.section}>
+          <h3 className={styles.sectionTitle}>Cocokkan pembayaran</h3>
+          <dl className={styles.totals}>
+            <div>
+              <dt>Tagihan</dt>
+              <dd>{formatRupiahPlain(order.grandTotal)}</dd>
+            </div>
+            <div>
+              <dt>Transfer (dicatat admin)</dt>
+              <dd>
+                {formatRupiahPlain(manualProof.amount)} · {manualProof.senderBank}
+              </dd>
+            </div>
+            <div>
+              <dt>Tanggal transfer</dt>
+              <dd>{fmtDate(`${manualProof.transferDate}T12:00:00+07:00`)}</dd>
+            </div>
+          </dl>
+          <label className={styles.fundsCheck}>
+            <input type="checkbox" checked={funds} onChange={(e) => setFunds(e.target.checked)} />
+            <span>Dana {formatRupiahPlain(order.grandTotal)} sudah masuk di mutasi rekening</span>
+          </label>
+        </section>
+      )}
+
       <section className={styles.section}>
         <h3 className={styles.sectionTitle}>Customer</h3>
         <div className={styles.customer}>
@@ -359,7 +391,7 @@ export function OrderPanel({ order, closeHref, bank, jntEta }: { order: OrderDet
           </a>
         )}
 
-        {proof ? (
+        {proof || manualProof ? (
           <>
             <div className={styles.verifyActions}>
               <AdminButton icon="x" className={styles.rejectButton} onClick={() => setRejectOpen(true)} disabled={saving}>
@@ -370,7 +402,9 @@ export function OrderPanel({ order, closeHref, bank, jntEta }: { order: OrderDet
               </AdminButton>
             </div>
             <p className={styles.muted} style={{ fontSize: 11 }}>
-              Setelah disetujui: status → Perlu dikirim · pemasukan {formatRupiahPlain(order.grandTotal)} tercatat otomatis di Keuangan (Penjualan merchandise · Bank BCA) · +{Math.floor(order.subtotal / 10000)} Slay Point ke member.
+              Setelah disetujui: status → Perlu dikirim · pemasukan {formatRupiahPlain(order.grandTotal)} tercatat otomatis di Keuangan (Penjualan merchandise · Bank BCA)
+              {/* Order lama tidak memberi Slay Point (review_payment_proof, channel manual). */}
+              {order.memberId && !isManual ? ` · +${pointsFor(order.subtotal)} Slay Point ke member` : ""}.
             </p>
           </>
         ) : canShip && method === "pickup" ? (
@@ -457,6 +491,24 @@ export function OrderPanel({ order, closeHref, bank, jntEta }: { order: OrderDet
                     ? `Menunggu ${order.stage === "reupload" ? "upload ulang bukti" : "pembayaran"} · batas ${fmtDayDate(shop.payDeadline)} ${fmtTime(shop.payDeadline)} (batal otomatis).`
                     : "Menunggu pembayaran."}
             </p>
+            {order.status === "pending" && isManual && order.payment === "pending" && (
+              <>
+                <label className={styles.shipInput}>
+                  <span className={styles.muted}>Tanggal bayar</span>
+                  <input type="date" value={paidOn} min={todayWib(new Date(order.placedAt))} max={todayWib()} onChange={(e) => setPaidOn(e.target.value)} />
+                </label>
+                <AdminButton
+                  variant="primary"
+                  icon="check-bold"
+                  onClick={() =>
+                    run({ action: "mark_paid", paidOn }, `Tandai #${order.code} lunas (${formatRupiahPlain(order.grandTotal)}) per ${dateLabel(paidOn)}? Pastikan dana sudah masuk — status jadi Perlu dikirim.`)
+                  }
+                  disabled={saving || !paidOn}
+                >
+                  {saving ? "Menyimpan…" : "Tandai lunas"}
+                </AdminButton>
+              </>
+            )}
             {order.status === "pending" && (
               <button type="button" className={styles.textAction} disabled={saving} onClick={cancel}>
                 Batalkan order
@@ -466,18 +518,21 @@ export function OrderPanel({ order, closeHref, bank, jntEta }: { order: OrderDet
         )}
       </section>
 
-      {rejectOpen && shop && <RejectDialog code={order.code} customer={order.customer} total={shop.total} rejections={shop.rejections} onClose={() => setRejectOpen(false)} />}
+      {rejectOpen && (shop || manualProof) && (
+        <RejectDialog code={order.code} customer={order.customer} total={shop?.total ?? order.grandTotal} rejections={shop?.rejections ?? 0} manual={!shop} onClose={() => setRejectOpen(false)} />
+      )}
     </aside>
   );
 }
 
 /** Modal "Tolak bukti transfer?" (Figma Admin 06f): alasan + pesan untuk member. */
-function RejectDialog({ code, customer, total, rejections, onClose }: { code: string; customer: string; total: number; rejections: number; onClose: () => void }) {
+function RejectDialog({ code, customer, total, rejections, manual, onClose }: { code: string; customer: string; total: number; rejections: number; manual: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [reason, setReason] = useState<string>(REJECT_REASONS[0]);
   const [message, setMessage] = useState("");
   const [saving, start] = useTransition();
-  const last = rejections + 1 >= MAX_REJECTIONS;
+  // Order lama: tidak ada upload ulang / batal otomatis — kembali ke Menunggu bayar (lihat review_payment_proof).
+  const last = !manual && rejections + 1 >= MAX_REJECTIONS;
 
   useEffect(() => {
     const dialog = ref.current;
@@ -519,11 +574,16 @@ function RejectDialog({ code, customer, total, rejections, onClose }: { code: st
           ))}
         </fieldset>
         <label className={styles.reasonMessage}>
-          <span className={styles.muted}>Pesan untuk member (tampil di halaman pembayaran){reason === "Lainnya" ? " *" : ""}</span>
+          <span className={styles.muted}>
+            {manual ? "Catatan (tersimpan di riwayat bukti)" : "Pesan untuk member (tampil di halaman pembayaran)"}
+            {reason === "Lainnya" ? " *" : ""}
+          </span>
           <textarea rows={3} value={message} onChange={(e) => setMessage(e.target.value)} maxLength={300} placeholder="Contoh: Foto bukti terpotong, nominal & tanggal tidak terlihat. Mohon upload ulang screenshot yang lengkap ya." />
         </label>
         <p className={styles.notice}>
-          {last
+          {manual
+            ? "Order lama kembali ke Menunggu bayar tanpa batas waktu (tidak batal otomatis). Tandai lunas setelah dana masuk, atau batalkan dari panel."
+            : last
             ? `Ini penolakan ke-${MAX_REJECTIONS} — pesanan akan dibatalkan & stok dilepas. Hubungi member via WhatsApp.`
             : `Member diminta upload ulang dan batas bayar diperpanjang 24 jam dari sekarang. Penolakan ke-${rejections + 1} dari maks ${MAX_REJECTIONS} — setelah itu pesanan dibatalkan & member dihubungi via WhatsApp.`}
         </p>
@@ -532,7 +592,7 @@ function RejectDialog({ code, customer, total, rejections, onClose }: { code: st
             Batal
           </AdminButton>
           <AdminButton type="submit" variant="primary" icon="x" className={dialogStyles.danger} disabled={saving}>
-            {saving ? "Menyimpan…" : last ? "Tolak & batalkan pesanan" : "Tolak & minta upload ulang"}
+            {saving ? "Menyimpan…" : manual ? "Tolak pembayaran" : last ? "Tolak & batalkan pesanan" : "Tolak & minta upload ulang"}
           </AdminButton>
         </div>
       </form>

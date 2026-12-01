@@ -5,10 +5,11 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { demoOrders } from "@/server/shop/demo-store";
+import { demoManualOrders } from "./demo-manual-orders";
 import { demoView, ORDER_COLUMNS, toMyOrder, type OrderRow } from "@/server/shop/orders";
 import { getDataset, invalidateDataset, orderCustomer, type DataOrder, type Dataset } from "./dataset";
 import { DAY, monthKey, pctDelta, WIB } from "./time";
-import type { OrderDetail, OrderListItem, OrdersQuery, OrdersResult, OrdersTab } from "./types";
+import type { ManualProof, OrderDetail, OrderListItem, OrdersQuery, OrdersResult, OrdersTab } from "./types";
 
 /**
  * Data Orders (tabel orders + order_items) lewat getDataset(). Mode live memakai kolom
@@ -43,7 +44,14 @@ const monthLabel = (key: string, style: "short" | "long" = "short") =>
   new Intl.DateTimeFormat("id-ID", { month: style, year: style === "long" ? "numeric" : undefined, timeZone: "UTC" }).format(new Date(`${key}-01T00:00:00Z`));
 
 const stageOf = (o: DataOrder) =>
-  orderStage({ status: o.status, payment: o.payment, hasPendingProof: o.shop?.hasPendingProof ?? false, rejections: o.shop?.rejections ?? 0, method: o.shop?.method ?? null });
+  orderStage({ status: o.status, payment: o.payment, hasPendingProof: o.shop?.hasPendingProof ?? Boolean(o.proofPending), rejections: o.shop?.rejections ?? 0, method: o.shop?.method ?? null });
+
+/** Bukti menunggu verifikasi: checkout website (shop) atau order lama yang dicatat admin (proofPending). */
+const proofAtOf = (o: DataOrder) => o.shop?.proofAt ?? o.proofPending?.at ?? null;
+const isProofLate = (o: DataOrder, now: Date) => {
+  const at = proofAtOf(o);
+  return Boolean(at && now.getTime() - new Date(at).getTime() > 12 * 3600_000);
+};
 
 function inTab(o: DataOrder, tab: OrdersTab) {
   const stage = stageOf(o);
@@ -84,6 +92,8 @@ async function loadOrders(): Promise<{ d: Dataset; orders: DataOrder[] }> {
       shop: { method: o.method, hasPendingProof: o.proofs.some((p) => p.status === "pending"), proofAt: o.proofs.find((p) => p.status === "pending")?.uploadedAt ?? null, rejections: o.rejections },
     };
   });
+  // Order lama dari "Input order lama" (mode demo) ikut tampil di daftar & tab sesuai statusnya.
+  local.push(...[...demoManualOrders().values()].map((o) => ({ ...o, proofPending: o.proof ? { at: o.proof.uploadedAt } : undefined })));
   return { d, orders: [...local.sort((a, b) => b.placedAt.getTime() - a.placedAt.getTime()), ...d.orders] };
 }
 
@@ -96,8 +106,8 @@ function toItem(d: Dataset, o: DataOrder): OrderListItem {
     customer: orderCustomer(d, o),
     stage: stageOf(o),
     method: o.shop?.method ?? null,
-    proofAt: o.shop?.proofAt ?? null,
-    proofLate: Boolean(o.shop?.proofAt && d.now.getTime() - new Date(o.shop.proofAt).getTime() > 12 * 3600_000),
+    proofAt: proofAtOf(o),
+    proofLate: isProofLate(o, d.now),
     image: productBySlug.get(first.productSlug)?.image ?? "",
     summary: `${first.name}${first.variant ? ` · ${first.variant}` : ""}${first.quantity > 1 ? ` ×${first.quantity}` : ""}${extra > 0 ? ` +${extra} produk` : ""}${o.shop ? ` · ${SHIPPING_LABEL[o.shop.method].summary}` : ""}`,
     // Order checkout website: total transfer (subtotal + ongkir + kode unik), sama dengan yang dicocokkan admin.
@@ -143,7 +153,7 @@ export async function listOrders(query: OrdersQuery): Promise<OrdersResult> {
     months: [...new Set(orders.map((o) => monthKey(o.placedAt)))].sort().reverse().map((value) => ({ value, label: monthLabel(value, "long") })),
     kpis: {
       toVerify: counts.verify,
-      verifyLate: orders.filter((o) => o.shop?.proofAt && now.getTime() - new Date(o.shop.proofAt).getTime() > 12 * 3600_000).length,
+      verifyLate: orders.filter((o) => isProofLate(o, now)).length,
       awaiting: counts.awaiting,
       toShipByMethod: (["jnt", "instant", "pickup"] as const)
         .map((m) => `${SHIPPING_LABEL[m].summary.replace(" Reguler", "").replace(" Mabar", "")} ${orders.filter((o) => inTab(o, "to_process") && o.shop?.method === m).length}`)
@@ -178,7 +188,9 @@ export async function getOrder(code: string): Promise<OrderDetail | null> {
   const member = d.memberById.get(o.memberId);
   const previousOrders = o.memberId ? d.ordersOf(o.memberId).filter((x) => x.placedAt < o.placedAt).length : 0;
   const items = o.items.map((i) => ({ name: i.name, variant: i.variant, image: productBySlug.get(i.productSlug)?.image ?? "", price: i.price, quantity: i.quantity }));
-  const base = { ...toItem(d, o), shop, customerTier: d.stats(o.memberId).tier, customerPhone: member?.phone || o.buyer?.phone || "", previousOrders, items };
+  const manualProof = !shop && o.proofPending ? await manualProofOf(code) : null;
+  const base = { ...toItem(d, o), shop, manualProof, // Tamu (order lama tanpa member): tier dasar — data demo tidak punya statistik untuk id kosong.
+    customerTier: member ? d.stats(o.memberId).tier : "basic", customerPhone: member?.phone || o.buyer?.phone || "", previousOrders, items };
   // Order checkout website: angka & alamat dari pesanan itu sendiri (snapshot saat checkout).
   if (shop) {
     return {
@@ -225,6 +237,18 @@ export async function getOrder(code: string): Promise<OrderDetail | null> {
     courier: courier.name,
     trackingNumber: o.status === "shipped" || o.status === "completed" ? `${courier.prefix}${String(seed * 7919).padStart(10, "0")}` : null,
   };
+}
+
+/** Data transfer order lama yang menunggu verifikasi (bukti tanpa file, dicatat admin). */
+async function manualProofOf(code: string): Promise<ManualProof | null> {
+  if (!isSupabaseConfigured) return demoManualOrders().get(code)?.proof ?? null;
+  const { data } = await (await createSupabaseServerClient())
+    .from("order_payment_proofs")
+    .select("amount, sender_bank, transfer_date, uploaded_at, orders!inner(code)")
+    .eq("orders.code", code)
+    .eq("status", "pending")
+    .maybeSingle();
+  return data ? { amount: data.amount, senderBank: data.sender_bank, transferDate: data.transfer_date, uploadedAt: data.uploaded_at } : null;
 }
 
 /**

@@ -51,6 +51,8 @@ export type DataOrder = demo.DemoOrder & {
   };
   /** Order checkout website (bayar transfer): opsi kirim, bukti menunggu, jumlah tolak. */
   shop?: { method: ShippingMethod; hasPendingProof: boolean; proofAt: string | null; rejections: number };
+  /** Order tanpa checkout website (mis. order lama yang diinput admin) dengan bukti transfer menunggu verifikasi. */
+  proofPending?: { at: string };
 };
 export type MemberStats = demo.DemoMemberStats;
 
@@ -322,7 +324,9 @@ async function loadLive(): Promise<Dataset> {
 
   // Order tanpa member (tamu, mis. order lama yang diinput admin) ikut tampil dengan nama pembeli di order.
   const orders: DataOrder[] = orderRows
-    .map((o) => ({
+    .map((o) => {
+      const pending = o.order_payment_proofs.find((p) => p.status === "pending");
+      return {
       code: o.code,
       memberId: o.member_id ?? "",
       buyer: { name: o.recipient_name, phone: o.recipient_phone },
@@ -352,12 +356,14 @@ async function loadLive(): Promise<Dataset> {
       shop: o.shipping_method
         ? {
             method: o.shipping_method,
-            hasPendingProof: o.order_payment_proofs.some((p) => p.status === "pending"),
-            proofAt: o.order_payment_proofs.find((p) => p.status === "pending")?.uploaded_at ?? null,
+            hasPendingProof: Boolean(pending),
+            proofAt: pending?.uploaded_at ?? null,
             rejections: o.proof_rejections,
           }
         : undefined,
-    }))
+      proofPending: !o.shipping_method && pending ? { at: pending.uploaded_at } : undefined,
+      };
+    })
     .sort((a, b) => b.placedAt.getTime() - a.placedAt.getTime());
 
   const { memberById, sessionById, bookingsByMember, bookingsOf, bookingsOfSession, ordersOf } = index(members, sessions, bookings, orders);
