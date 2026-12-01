@@ -88,7 +88,9 @@ export default async function AdminOrdersPage({ searchParams }: PageProps<"/admi
               ))}
             </nav>
             <OrdersFilters months={result.months}>
-              <ManualOrderButton />
+              {/* Status awal order lama mengikuti tab ini; setelah disimpan kembali ke tab (asal / status yang dipilih) tanpa
+                  filter cari / pembayaran / bulan, supaya order baru pasti tampil di daftar. */}
+              <ManualOrderButton tab={query.tab ?? "all"} tabHref={Object.fromEntries(TABS.map((t) => [t.value, href({}, { tab: t.value })]))} />
             </OrdersFilters>
             <OrdersTable items={result.items} selected={selectedCode} auto={!query.order} hrefFor={(code) => href(query, { order: code })} />
           </section>

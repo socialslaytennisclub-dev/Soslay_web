@@ -2675,6 +2675,52 @@ console.log(`✓ uji perilaku: member_code ${code}, poin & tier otomatis, protek
   console.assert(fin.amt === 440000 && after.finance === true, `order sejak go-live tidak masuk Keuangan ${JSON.stringify({ fin, after })}`);
   await as(null);
   console.log("✓ order lama: hanya admin Orders, format tanggal/jumlah divalidasi, selesai & lunas, Keuangan ikut go-live");
+
+  // Status mengikuti tab asal: kombinasi status/pembayaran divalidasi, tiap tahap tersimpan sesuai tab.
+  await as(admin);
+  const base = { name: "Tamu Tab", paid_on: "2026-11-10", payment_method: "Transfer BCA", items: [item] };
+  console.assert((await err(`select admin_record_manual_order($1)`, [{ ...base, status: "entah" }])) === "Status order tidak valid.", "status asing diterima");
+  console.assert((await err(`select admin_record_manual_order($1)`, [{ ...base, status: "completed", payment_status: "pending" }]))?.includes("harus sudah lunas"), "Selesai belum lunas diterima");
+  console.assert((await err(`select admin_record_manual_order($1)`, [{ ...base, status: "awaiting_payment", payment_status: "paid" }]))?.includes("belum boleh lunas"), "Menunggu bayar lunas diterima");
+  console.assert((await err(`select admin_record_manual_order($1)`, [{ ...base, status: "cancelled" }])) === "Tulis alasan pembatalan.", "batal tanpa alasan diterima");
+  console.assert((await err(`select admin_record_manual_order($1)`, [{ ...base, status: "awaiting_verification", items: [{ ...item, unit_price: 0 }] }]))?.includes("lebih dari Rp0"), "verifikasi Rp0 diterima");
+  const row = async (id) => one(`select status, payment_status pay, paid_at is not null paid, shipped_at is not null shipped, completed_at is not null done, cancel_reason, tracking_number trk,
+    (select count(*)::int from order_payment_proofs p where p.order_id = o.id and p.status = 'pending') proofs,
+    (select coalesce(sum(amount), 0)::int from finance_transactions f where f.source_ref = 'ord:' || o.id and f.deleted_at is null) fin from orders o where id = $1`, [id]);
+  const cases = [
+    ["awaiting_payment", { status: "pending", pay: "pending", paid: false, proofs: 0, fin: 0 }],
+    ["awaiting_verification", { status: "pending", pay: "pending", paid: false, proofs: 1, fin: 0 }],
+    ["processing", { status: "processing", pay: "paid", paid: true, shipped: false, fin: 440000 }],
+    ["shipped", { status: "shipped", pay: "paid", shipped: true, done: false, trk: "JT123", fin: 440000 }],
+    ["completed", { status: "completed", pay: "paid", done: true, fin: 440000 }],
+    ["cancelled", { status: "cancelled", pay: "failed", paid: false, cancel_reason: "Barang habis", fin: 0 }],
+  ];
+  for (const [status, want] of cases) {
+    const r = await rec({ ...base, status, tracking_number: "jt123", cancel_reason: "Barang habis" });
+    const got = await row(r.id);
+    const bad = Object.entries(want).filter(([k, v]) => got[k] !== v);
+    console.assert(r.status === status && bad.length === 0, `order lama ${status}: ${JSON.stringify({ got, bad })}`);
+  }
+  // Verifikasi: disetujui lewat alur biasa → Perlu dikirim, lunas, masuk Keuangan.
+  const ver = await rec({ ...base, status: "awaiting_verification" });
+  await db.query(`select review_payment_proof($1, true, true)`, [ver.code]);
+  const verified = await row(ver.id);
+  console.assert(verified.status === "processing" && verified.pay === "paid" && verified.proofs === 0 && verified.fin === 440000, `order lama diverifikasi ${JSON.stringify(verified)}`);
+  // Order lama atas nama member: disetujui tanpa Slay Point (sama dengan order lama yang dicatat lunas).
+  const buyer = (await one(`insert into auth.users default values returning id`)).id;
+  await db.query(`insert into profiles (id, full_name, email) values ($1, 'Pembeli Lama', 'pembeli-lama@soslay.test')`, [buyer]);
+  const verM = await rec({ ...base, name: "", member_id: buyer, status: "awaiting_verification" });
+  const okM = (await one(`select review_payment_proof($1, true, true) r`, [verM.code])).r;
+  const ptsM = await one(`select points_awarded pa, (select count(*)::int from points_ledger where order_id = $1) n from orders where id = $1`, [verM.id]);
+  console.assert(okM.points === 0 && ptsM.pa === 0 && ptsM.n === 0, `order lama diverifikasi memberi Slay Point ${JSON.stringify({ okM, ptsM })}`);
+  // Ditolak → Menunggu bayar tanpa batas bayar: tidak dibatalkan otomatis.
+  const rej = await rec({ ...base, status: "awaiting_verification" });
+  const rr = (await one(`select review_payment_proof($1, false, false, 'Dana belum masuk', '') r`, [rej.code])).r;
+  await db.exec(`select expire_shop_orders()`);
+  const rejected = await one(`select status, payment_status pay, pay_deadline from orders where id = $1`, [rej.id]);
+  console.assert(rr.manual === true && rejected.status === "pending" && rejected.pay === "pending" && rejected.pay_deadline === null, `order lama ditolak ${JSON.stringify({ rr, rejected })}`);
+  await as(null);
+  console.log("✓ order lama per tab: Menunggu bayar / Verifikasi / Perlu dikirim / Dikirim / Selesai / Dibatalkan, kombinasi pembayaran divalidasi");
 }
 
 // ── Penilaian level pemain oleh host (player_ratings) ───────────────────────

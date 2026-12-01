@@ -271,7 +271,11 @@ export const getMyOrder = cache(async (code: string): Promise<MyOrder | null> =>
   const { supabase, user } = await getMemberSession();
   if (!user) return null;
   await supabase.rpc("expire_shop_orders");
-  const { data } = await supabase.from("orders").select(ORDER_COLUMNS).eq("code", code).eq("member_id", user.id).maybeSingle();
+  const { data } = await supabase.from("orders").select(ORDER_COLUMNS).eq("code", code).eq("member_id", user.id)
+    // Order lama (channel manual) baru tampil ke member setelah selesai: halaman pesanan menganggap order offline
+    // sudah dibeli & dibayar langsung (tanpa alur bayar / upload bukti website).
+    .or("channel.neq.manual,status.eq.completed")
+    .maybeSingle();
   return data ? toMyOrder(data as unknown as OrderRow) : null;
 });
 
@@ -284,8 +288,9 @@ export const listMyOrders = cache(async (): Promise<MyOrderListItem[]> => {
     if (!user) return [];
     await supabase.rpc("expire_shop_orders");
     const { data } = await supabase.from("orders").select(ORDER_COLUMNS).eq("member_id", user.id)
-      // Order website (punya opsi pengiriman) + order lama di luar website yang tertaut ke akun ini (channel manual).
-      .or("shipping_method.not.is.null,channel.eq.manual")
+      // Order website (punya opsi pengiriman) + order lama di luar website yang tertaut ke akun ini (channel manual) —
+      // yang sudah selesai saja (order lama yang belum selesai dicatat admin sebagai Menunggu bayar / Dikirim / …).
+      .or("shipping_method.not.is.null,and(channel.eq.manual,status.eq.completed)")
       .order("placed_at", { ascending: false })
       .limit(30);
     orders = await Promise.all(((data ?? []) as unknown as OrderRow[]).map(toMyOrder));

@@ -5,7 +5,9 @@ import { useRef, useState, useTransition } from "react";
 import { formatRupiahPlain } from "@/lib/admin-labels";
 import { cx } from "@/lib/cx";
 import { amountDigits, amountDisplay, dateLabel, todayWib } from "@/lib/finance/format";
-import { getManualOrderOptions, recordManualOrder, searchOrderMembers, type OrderMemberOption } from "@/server/admin/actions/orders";
+import { MANUAL_ORDER_STATUS, MANUAL_ORDER_STATUSES, manualStatusForTab, type ManualOrderStatus } from "@/lib/manual-order";
+import { getManualOrderOptions, recordManualOrder, searchOrderMembers, type ManualOrderResult, type OrderMemberOption } from "@/server/admin/actions/orders";
+import type { OrdersTab } from "@/server/admin/types";
 import { withMemberLinkConfirm } from "../activities/confirm-member-link";
 import editor from "../activities/SessionEditor.module.css";
 import picker from "../activities/TripPayments.module.css";
@@ -23,11 +25,13 @@ const OTHER = "__other";
 const PAYMENT_METHODS = ["Transfer BCA", "Tunai", "QRIS", "Lainnya"];
 
 /**
- * "Input order lama": pembelian merch di luar checkout website dicatat sebagai order Selesai & Lunas.
- * Pembeli = member Soslay (dicari nama / ID / nomor HP) atau tamu (nama + nomor HP). Masuk Keuangan hanya bila
- * tanggal bayar ≥ go-live di Pengaturan Keuangan (aturan yang sama dengan pencatatan otomatis lain).
+ * "Input order lama": pembelian merch di luar checkout website. Status awal mengikuti tab yang sedang dibuka
+ * (Verifikasi → perlu diverifikasi, Dikirim → sedang dikirim, …; dari Semua: Selesai & Lunas) dan boleh diganti admin.
+ * Pembeli = member Soslay (dicari nama / ID / nomor HP) atau tamu (nama + nomor HP). Masuk Keuangan hanya order lunas
+ * dengan tanggal bayar ≥ go-live di Pengaturan Keuangan (aturan yang sama dengan pencatatan otomatis lain).
  */
-export function ManualOrderButton() {
+export function ManualOrderButton({ tab, tabHref }: { tab: OrdersTab; tabHref: Partial<Record<OrdersTab, string>> }) {
+  const initialStatus = manualStatusForTab(tab);
   const router = useRouter();
   const [open, setOpen] = useState(false);
   // Katalog & aturan Keuangan dimuat saat dialog pertama kali dibuka (bukan tiap buka halaman Orders).
@@ -75,6 +79,11 @@ export function ManualOrderButton() {
   };
 
   // ── Order ──
+  const [status, setStatus] = useState<ManualOrderStatus>(initialStatus);
+  const rule = MANUAL_ORDER_STATUS[status];
+  const paid = rule.payment === "paid";
+  const [trackingNumber, setTrackingNumber] = useState("");
+  const [cancelReason, setCancelReason] = useState("");
   const [paidOn, setPaidOn] = useState("");
   const [method, setMethod] = useState(PAYMENT_METHODS[0]);
   const [rows, setRows] = useState<Row[]>([{ key: 0, productName: "", variant: "", quantity: "1", unitPrice: "" }]);
@@ -100,6 +109,7 @@ export function ManualOrderButton() {
   const buyerOk = usingMember ? Boolean(picked) : guest.name.trim() !== "";
   const itemsOk = rows.some((r) => r.productName.trim()) && rows.every((r) => !r.productName.trim() || (Number(r.quantity) > 0 && r.unitPrice !== ""));
   const beforeGoLive = Boolean(goLive && paidOn && paidOn < goLive);
+  const statusOk = (status !== "cancelled" || cancelReason.trim() !== "") && (status !== "awaiting_verification" || total > 0);
 
   const reset = () => {
     setOpen(false);
@@ -114,12 +124,25 @@ export function ManualOrderButton() {
     setShippingFee("");
     setCourier("");
     setAddress("");
+    setStatus(initialStatus);
+    setTrackingNumber("");
+    setCancelReason("");
   };
+  // Pindah tab → status awal ikut tab itu (dialog tertutup tidak menyimpan pilihan lama).
+  const [lastTab, setLastTab] = useState(tab);
+  if (lastTab !== tab) {
+    setLastTab(tab);
+    if (!open) setStatus(initialStatus);
+  }
 
   const save = () =>
     start(async () => {
       const input = {
         ...(picked ? { memberId: picked.id } : { name: guest.name, phone: guest.phone }),
+        status,
+        paymentStatus: rule.payment,
+        trackingNumber: status === "shipped" || status === "completed" ? trackingNumber : "",
+        cancelReason: status === "cancelled" ? cancelReason : "",
         paidOn,
         paymentMethod: method,
         items: rows.map((row) => ({ productName: row.productName, variant: row.variant, quantity: Number(row.quantity || 0), unitPrice: Number(row.unitPrice || 0) })),
@@ -128,11 +151,15 @@ export function ManualOrderButton() {
         address,
       };
       // Nomor tamu milik member → admin memastikan dulu orangnya sama (salah ketik nomor bisa menautkan ke member lain).
-      const r = await withMemberLinkConfirm((linkMember) => recordManualOrder({ ...input, linkMember }), "Catat order ini atas akun member itu?");
+      // Hasil berhasil membawa kode order baru (withMemberLinkConfirm meneruskan objek hasil apa adanya).
+      const r: ManualOrderResult = await withMemberLinkConfirm((linkMember) => recordManualOrder({ ...input, linkMember }), "Catat order ini atas akun member itu?");
       toast.result(r);
       if (r.ok) {
         reset();
-        router.refresh();
+        // Tetap di tab asal (Semua tetap Semua); status diganti ke tab lain → pindah ke tab status itu. Order baru dibuka di panel.
+        const base = tab === "all" || tab === rule.tab ? tabHref[tab] : tabHref[rule.tab];
+        if (base && r.code) router.push(`${base}${base.includes("?") ? "&" : "?"}order=${encodeURIComponent(r.code)}`, { scroll: false });
+        else router.refresh();
       }
     });
 
@@ -146,7 +173,7 @@ export function ManualOrderButton() {
         onClose={reset}
         wide
         title="Input order lama"
-        subtitle="Pembelian merch di luar checkout website — tersimpan sebagai order Selesai & Lunas. Stok & Slay Point tidak berubah."
+        subtitle={`Pembelian merch di luar checkout website — tersimpan sebagai order ${rule.label} (${paid ? "Lunas" : "belum lunas"}). Stok & Slay Point tidak berubah.`}
         footer={
           <>
             <span className={picker.sub}>
@@ -154,13 +181,41 @@ export function ManualOrderButton() {
             </span>
             <span className={picker.modalActions}>
               <AdminButton onClick={reset}>Batal</AdminButton>
-              <AdminButton variant="primary" icon="check-bold" onClick={save} disabled={busy || !buyerOk || !itemsOk || !paidOn}>
+              <AdminButton variant="primary" icon="check-bold" onClick={save} disabled={busy || !buyerOk || !itemsOk || !paidOn || !statusOk}>
                 {busy ? "Menyimpan…" : "Simpan order"}
               </AdminButton>
             </span>
           </>
         }
       >
+        <h3 className={styles.heading}>Status order</h3>
+        <div className={editor.cols2}>
+          <label className={editor.field}>
+            <span className={editor.label}>Status{tab !== "all" && status === initialStatus ? " · dari tab yang dibuka" : ""}</span>
+            <span className={editor.selectWrap}>
+              <select className={cx(editor.input, editor.select)} value={status} onChange={(e) => setStatus(e.target.value as ManualOrderStatus)}>
+                {MANUAL_ORDER_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {MANUAL_ORDER_STATUS[s].label}
+                  </option>
+                ))}
+              </select>
+              <AdminIcon name="caret-down" size={14} />
+            </span>
+          </label>
+          <div className={editor.field}>
+            <span className={editor.label}>Pembayaran</span>
+            <span className={cx(editor.input, styles.readonly)}>{status === "cancelled" ? "Belum / gagal bayar" : paid ? "Lunas" : "Belum lunas"}</span>
+          </div>
+        </div>
+        <p className={styles.statusNote}>{rule.note}</p>
+        {status === "cancelled" && (
+          <label className={editor.field}>
+            <span className={editor.label}>Alasan batal</span>
+            <input className={editor.input} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Contoh: stok habis, pembeli batal" maxLength={200} />
+          </label>
+        )}
+
         <h3 className={styles.heading}>Pembeli</h3>
         <label className={editor.field}>
           <span className={editor.label}>Member Soslay</span>
@@ -208,14 +263,14 @@ export function ManualOrderButton() {
           </label>
         </div>
 
-        <h3 className={styles.heading}>Pembayaran</h3>
+        <h3 className={styles.heading}>{paid ? "Pembayaran" : status === "awaiting_verification" ? "Transfer" : "Tanggal & pembayaran"}</h3>
         <div className={editor.cols2}>
           <label className={editor.field}>
-            <span className={editor.label}>Tanggal bayar</span>
+            <span className={editor.label}>{rule.dateLabel}</span>
             <PickerInput type="date" className={editor.input} value={paidOn} max={todayWib()} onChange={(e) => setPaidOn(e.target.value)} />
           </label>
           <label className={editor.field}>
-            <span className={editor.label}>Metode bayar</span>
+            <span className={editor.label}>{status === "awaiting_verification" ? "Transfer via" : "Metode bayar"}</span>
             <span className={editor.selectWrap}>
               <select className={cx(editor.input, editor.select)} value={method} onChange={(e) => setMethod(e.target.value)}>
                 {PAYMENT_METHODS.map((m) => (
@@ -326,10 +381,20 @@ export function ManualOrderButton() {
           <span className={editor.label}>Alamat</span>
           <input className={editor.input} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Opsional" />
         </label>
+        {(status === "shipped" || status === "completed") && (
+          <label className={editor.field}>
+            <span className={editor.label}>Nomor resi</span>
+            <input className={editor.input} value={trackingNumber} onChange={(e) => setTrackingNumber(e.target.value)} placeholder="Opsional" maxLength={40} />
+          </label>
+        )}
 
-        <p className={cx(picker.financeNote, beforeGoLive && styles.noteOff)}>
+        <p className={cx(picker.financeNote, (!paid || beforeGoLive) && styles.noteOff)}>
           <AdminIcon name="hand-coins" size={16} />
-          {!paidOn
+          {!paid
+            ? status === "cancelled"
+              ? "Keuangan: order batal tidak dicatat."
+              : `Keuangan: pemasukan tercatat otomatis setelah ${status === "awaiting_verification" ? "pembayaran disetujui" : "order ditandai lunas"} di panel order (aturan go-live tetap berlaku).`
+            : !paidOn
             ? `Keuangan: tanggal bayar sejak go-live${goLive ? ` (${dateLabel(goLive)})` : ""} tercatat otomatis sebagai Pemasukan · Penjualan merchandise; sebelum itu tidak dicatat.`
             : beforeGoLive
               ? `Tanggal bayar sebelum go-live Keuangan (${dateLabel(goLive!)}) — order tersimpan, tapi tidak masuk Keuangan.`
