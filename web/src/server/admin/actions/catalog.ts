@@ -37,17 +37,22 @@ function validateProduct(p: ProductForm): string | null {
 
 /**
  * Fit tersimpan: untuk T-Shirt dibakukan ke salah satu pilihan (beda huruf besar/kecil diterima). Nilai lama di luar
- * pilihan hanya boleh kalau tidak diubah (sama dengan yang tersimpan). null → tidak valid.
+ * pilihan hanya boleh kalau produk itu sudah T-Shirt dan Fit-nya tidak diubah.
  */
-async function productFit(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>, input: ProductForm): Promise<string | null> {
+async function productFit(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  input: ProductForm,
+): Promise<{ fit: string } | { error: string }> {
   const fit = input.fit.trim();
-  if (input.category !== TSHIRT_CATEGORY || !fit) return fit;
+  if (input.category !== TSHIRT_CATEGORY || !fit) return { fit };
   const canonical = canonicalTshirtFit(fit);
-  if (canonical) return canonical;
-  if (!input.id) return null;
-  const { data } = await supabase.from("products").select("attributes").eq("id", input.id).maybeSingle();
+  if (canonical) return { fit: canonical };
+  const invalid = { error: `Fit T-Shirt harus ${TSHIRT_FITS.join(" atau ")}.` };
+  if (!input.id) return invalid;
+  const { data, error } = await supabase.from("products").select("category, attributes").eq("id", input.id).maybeSingle();
+  if (error) return { error: `Gagal membaca produk: ${error.message}` };
   const stored = (data?.attributes as Record<string, string> | null)?.fit?.trim();
-  return stored === fit ? fit : null;
+  return data?.category === TSHIRT_CATEGORY && stored === fit ? { fit } : invalid;
 }
 
 export async function saveProduct(input: ProductForm): Promise<ActionResult> {
@@ -57,8 +62,9 @@ export async function saveProduct(input: ProductForm): Promise<ActionResult> {
   if (invalid) return fail(invalid);
 
   const supabase = await createSupabaseServerClient();
-  const fit = await productFit(supabase, input);
-  if (fit === null) return fail(`Fit T-Shirt harus ${TSHIRT_FITS.join(" atau ")}.`);
+  const fitResult = await productFit(supabase, input);
+  if ("error" in fitResult) return fail(fitResult.error);
+  const { fit } = fitResult;
   const row = {
     name: input.name.trim(),
     subtitle: input.subtitle.trim() || null,

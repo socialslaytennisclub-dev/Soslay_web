@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import { cx } from "@/lib/cx";
 import { canonicalTshirtFit, TSHIRT_CATEGORY, TSHIRT_FITS } from "@/lib/product-fit";
 import { deleteProduct, saveProduct } from "@/server/admin/actions/catalog";
@@ -41,14 +41,19 @@ export function ProductEditor({ initial, categories, imageOptions, initialNotice
   const [saving, start] = useTransition();
   const set = <K extends keyof ProductForm>(key: K, value: ProductForm[K]) => setP((prev) => ({ ...prev, [key]: value }));
   const isNew = !initial.id && !initial.slug;
-  // Fit T-Shirt: nilai tersimpan yang bukan pilihan baku tetap bisa dipilih kembali (dari `initial`, bukan state),
-  // begitu juga teks bebas yang terbawa dari kategori lain. Beda huruf besar/kecil dianggap pilihan baku.
+  // Fit T-Shirt: pilihan baku (beda huruf besar/kecil dianggap sama) + Fit lama produk T-Shirt yang sudah tersimpan
+  // (dari `initial`, jadi tetap bisa dipilih kembali). Sama dengan aturan simpan di server (productFit).
   const isTshirt = p.category === TSHIRT_CATEGORY;
-  const fitValue = canonicalTshirtFit(p.fit) ?? p.fit.trim();
-  const legacyFit = canonicalTshirtFit(initial.fit) ? "" : initial.fit.trim();
-  const fitOptions = [...new Set<string>([...TSHIRT_FITS, legacyFit, fitValue])].filter(Boolean);
-  const otherFit = isTshirt ? TSHIRT_FITS.find((f) => canonicalTshirtFit(fitValue) && f !== fitValue) : undefined;
-  const subtitleConflict = otherFit !== undefined && p.subtitle.toLowerCase().includes(otherFit.split(" ")[0].toLowerCase());
+  const legacyFit = initial.category === TSHIRT_CATEGORY && !canonicalTshirtFit(initial.fit) ? initial.fit.trim() : "";
+  const allowedTshirtFit = (fit: string) => canonicalTshirtFit(fit) ?? (legacyFit && fit.trim() === legacyFit ? legacyFit : null);
+  const fitValue = allowedTshirtFit(p.fit) ?? "";
+  const fitOptions = legacyFit ? [...TSHIRT_FITS, legacyFit] : [...TSHIRT_FITS];
+  const otherFit = isTshirt && canonicalTshirtFit(fitValue) ? TSHIRT_FITS.find((f) => f !== fitValue) : undefined;
+  const subtitleConflict = otherFit !== undefined && new RegExp(`\\b${otherFit.split(" ")[0]}\\b`, "i").test(p.subtitle);
+  const subtitleHintId = useId();
+  /** Pindah ke T-Shirt: teks Fit bebas dari kategori lain tidak berlaku → dikosongkan. */
+  const setCategory = (category: ProductForm["category"]) =>
+    setP((prev) => ({ ...prev, category, fit: category === TSHIRT_CATEGORY && !allowedTshirtFit(prev.fit) ? "" : prev.fit }));
   const totalStock = p.variants.reduce((sum, v) => sum + v.stock, 0);
 
   const save = () =>
@@ -120,16 +125,30 @@ export function ProductEditor({ initial, categories, imageOptions, initialNotice
                 <input className={styles.input} value={p.sku} onChange={(e) => set("sku", e.target.value.toUpperCase())} placeholder="SOS-APP-010" />
               </label>
             </div>
-            <label className={styles.field}>
-              <span className={styles.label}>Subjudul kartu</span>
-              <input className={styles.input} value={p.subtitle} maxLength={80} onChange={(e) => set("subtitle", e.target.value)} placeholder="mis. Oversized fit T-shirt" />
-              {subtitleConflict && <span className={styles.muted}>Subjudul menyebut fit lain — Fit yang dipilih: {fitValue}.</span>}
-            </label>
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor={`${subtitleHintId}-input`}>
+                Subjudul kartu
+              </label>
+              <input
+                id={`${subtitleHintId}-input`}
+                className={styles.input}
+                value={p.subtitle}
+                maxLength={80}
+                onChange={(e) => set("subtitle", e.target.value)}
+                placeholder="mis. Oversized fit T-shirt"
+                aria-describedby={subtitleConflict ? subtitleHintId : undefined}
+              />
+              {subtitleConflict && (
+                <span id={subtitleHintId} className={styles.muted}>
+                  Subjudul menyebut fit lain — Fit yang dipilih: {fitValue}.
+                </span>
+              )}
+            </div>
             <fieldset className={styles.fieldset}>
               <legend className={styles.label}>Kategori</legend>
               <div className={styles.segmentWrap}>
                 {categories.map((c) => (
-                  <button key={c.value} type="button" aria-pressed={p.category === c.value} className={cx(styles.option, p.category === c.value && styles.optionOn)} onClick={() => set("category", c.value as ProductForm["category"])}>
+                  <button key={c.value} type="button" aria-pressed={p.category === c.value} className={cx(styles.option, p.category === c.value && styles.optionOn)} onClick={() => setCategory(c.value as ProductForm["category"])}>
                     {c.label}
                   </button>
                 ))}
