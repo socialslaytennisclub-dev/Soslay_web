@@ -10,6 +10,7 @@ import {
 } from "@/content/products";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
+import { sortFits, TSHIRT_CATEGORY } from "@/lib/product-fit";
 
 /**
  * Katalog Shop untuk website. Dengan Supabase: produk berstatus "active" yang dikelola di
@@ -60,22 +61,27 @@ function optionsFromVariants(variants: Row["product_variants"], attributes: Row[
     .map(([key, values]) => ({
       key,
       label: OPTION_LABEL[key] ?? `Select ${key}`,
-      values: [...values]
+      values: (key === "fit" ? sortFits([...values]) : [...values])
         .sort((a, b) => (key === "size" ? SIZE_ORDER.indexOf(a) - SIZE_ORDER.indexOf(b) : 0))
         .map((value) => ({ value, label: value, hex: key === "color" ? COLOR_HEX[value.toLowerCase()] : undefined })),
     }));
 }
 
 /**
- * Pilihan di halaman produk. Pilihan bawaan konten tetap dipakai, kecuali produk punya varian per Fit (T-Shirt
- * beberapa Fit, diatur dari admin): grup dari database menang, grup konten yang tidak ada di database tetap ikut.
+ * Pilihan di halaman produk. Produk dengan pilihan bawaan konten: konten tetap dipakai, ditambah atribut tetap dari
+ * admin (Fit/Warna) yang belum ada di konten. Produk dengan varian per Fit (T-Shirt beberapa Fit): grup dari database
+ * menang, grup konten yang tidak ada di database tetap ikut. Grup konten "type" T-Shirt (Oversize/Regular) sama dengan
+ * Fit → dilewati begitu Fit diatur dari admin, supaya tidak ada dua pilihan fit.
  */
 function productOptions(p: Row, contentOptions: ProductOptionGroup[] | undefined): ProductOptionGroup[] {
-  const fromDb = optionsFromVariants(p.product_variants, p.attributes);
-  if (!contentOptions) return fromDb;
-  if (!p.product_variants.some((v) => v.options?.fit)) return contentOptions;
-  const extra = contentOptions.filter((g) => !fromDb.some((d) => d.key === g.key));
-  return [...fromDb, ...extra].sort((a, b) => optionRank(a.key) - optionRank(b.key));
+  const hasFitVariants = p.product_variants.some((v) => v.options?.fit);
+  const fromDb = optionsFromVariants(hasFitVariants ? p.product_variants : [], p.attributes);
+  if (!contentOptions) return hasFitVariants ? fromDb : optionsFromVariants(p.product_variants, p.attributes);
+  if (p.category === TSHIRT_CATEGORY && fromDb.some((g) => g.key === "fit")) contentOptions = contentOptions.filter((g) => g.key !== "type");
+  const merged = hasFitVariants
+    ? [...fromDb, ...contentOptions.filter((g) => !fromDb.some((d) => d.key === g.key))]
+    : [...contentOptions, ...fromDb.filter((d) => !contentOptions.some((g) => g.key === d.key))];
+  return merged.sort((a, b) => optionRank(a.key) - optionRank(b.key));
 }
 
 export const getShopCatalog = cache(async (): Promise<ShopCatalog> => {

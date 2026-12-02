@@ -144,18 +144,23 @@ export async function saveProduct(input: ProductForm): Promise<ActionResult> {
       stock: v.fitStock?.[formFit] ?? 0,
     }));
   });
-  // Baris lama dipakai ulang (keranjang member & order pending tetap terhubung); hanya sisa yang dihapus.
+  // Baris lama dipakai ulang (order pending tetap terhubung → stok kembali saat batal); hanya sisa yang dihapus.
+  // Tanpa transaksi: kalau gagal di tengah, simpan ulang menyelesaikannya (loader menggabungkan sisa varian lama).
+  const retry = "Simpan sekali lagi untuk menyelesaikan.";
   const { data: existing, error: existingError } = await supabase.from("product_variants").select("id, sku, options").eq("product_id", id);
   if (existingError) return fail(`Produk tersimpan, tapi varian gagal dibaca: ${existingError.message}`);
   const plan = planVariantSync((existing ?? []) as ExistingVariant[], wanted, fit);
-  if (plan.deletes.length) await supabase.from("product_variants").delete().in("id", plan.deletes);
+  if (plan.deletes.length) {
+    const { error } = await supabase.from("product_variants").delete().in("id", plan.deletes);
+    if (error) return fail(`Produk tersimpan, tapi varian lama gagal dihapus: ${error.message}. ${retry}`);
+  }
   for (const { id: variantId, row: w } of plan.updates) {
     const { error } = await supabase.from("product_variants").update({ sku: w.sku, options: w.options, stock: w.stock }).eq("id", variantId);
-    if (error) return fail(`Produk tersimpan, tapi varian gagal: ${error.message}`);
+    if (error) return fail(`Produk tersimpan, tapi varian gagal: ${error.message}. ${retry}`);
   }
   if (plan.inserts.length) {
     const { error } = await supabase.from("product_variants").insert(plan.inserts);
-    if (error) return fail(`Produk tersimpan, tapi varian gagal: ${error.message}`);
+    if (error) return fail(`Produk tersimpan, tapi varian gagal: ${error.message}. ${retry}`);
   }
 
   await audit(auth.userId, `${input.id ? "mengubah" : "menambah"} produk ${row.name}`, "product", id);

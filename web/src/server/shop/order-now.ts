@@ -8,6 +8,7 @@ import { localPhone } from "@/lib/wa-invite";
 import { rememberAfterConfirm, signupRedirect } from "@/server/auth/redirect";
 import { allowAttempt, clientIp, retryAfterMinutes } from "@/server/rate-limit";
 import { placeOrder } from "./actions";
+import { missingChoice } from "./line-options";
 import { afterOrderPlaced, placeOrderWith, rpcItems, rpcShip } from "./place-order";
 import type { CheckoutLine, ShipInput, ShopResult } from "./types";
 
@@ -53,6 +54,8 @@ function guestProblem(account: OrderNowAccount, lines: CheckoutLine[]): OrderNow
 
 export async function orderNow(account: OrderNowAccount | null, lines: CheckoutLine[], ship: ShipInput): Promise<OrderNowResult> {
   if (!lines.length) return { ok: false, error: "Pilih produk dulu." };
+  const missing = await missingChoice(lines);
+  if (missing) return { ok: false, error: missing };
   // Form tanpa data akun = sudah login → checkout biasa (place_shop_order menolak bila sesinya habis).
   if (!account) return toResult(await placeOrder(lines, ship));
   const problem = guestProblem(account, lines);
