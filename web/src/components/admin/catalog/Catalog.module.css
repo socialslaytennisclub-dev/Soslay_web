@@ -584,3 +584,8 @@
 .venueEdit:hover {
   color: var(--color-indigo-600);
 }
+
+/* T-Shirt dengan beberapa Fit: nama varian | stok per Fit | hapus. */
+.variantRowFits {
+  grid-template-columns: minmax(0, 1fr) repeat(var(--fits, 2), minmax(0, 1fr)) 28px;
+}

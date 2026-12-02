@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { LOW_STOCK, productCategories, productDetails, products as contentProducts } from "@/content/products";
 import { venueList } from "@/content/venues";
+import { sortFits, TSHIRT_CATEGORY, variantLabels } from "@/lib/product-fit";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { timezoneForCity } from "@/lib/venue-options";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -138,6 +139,42 @@ export function siteImageOptions(): string[] {
 }
 
 // ── Products ────────────────────────────────────────────────────────────────
+/**
+ * Varian database → baris form. Varian dengan kunci "fit" (T-Shirt beberapa Fit) dikelompokkan per pilihan lain
+ * (mis. ukuran) dengan stok per Fit; selain itu satu baris per varian. T-Shirt tanpa varian Fit memakai atribut
+ * `fit` (kalau ada) sebagai satu-satunya Fit.
+ */
+function variantRows(variants: { options: Record<string, string>; stock: number }[], tshirtFit: string | undefined) {
+  const optionKey = variants.flatMap((v) => Object.keys(v.options ?? {})).find((k) => k !== "fit") ?? "";
+  const valueOf = (v: { options: Record<string, string> }) => (optionKey ? (v.options?.[optionKey] ?? "") : "default");
+  // Ukuran ikut urutan baku (S → XXL) karena urutan dari database tidak dijamin; pilihan lain (grip) tetap urutan asal.
+  const sizeRank = (value: string) => {
+    const i = SIZE_ORDER.indexOf(value.toUpperCase());
+    return i < 0 ? SIZE_ORDER.length : i;
+  };
+  const sorted = <T extends { value: string }>(rows: T[]) => [...rows].sort((a, b) => sizeRank(a.value) - sizeRank(b.value));
+  const variantFits = sortFits([...new Set(variants.map((v) => v.options?.fit).filter((f): f is string => Boolean(f)))]);
+  if (!variantFits.length) {
+    return {
+      optionKey,
+      fits: tshirtFit === undefined ? [] : tshirtFit ? [tshirtFit] : [],
+      rows: sorted(variants.map((v) => ({ value: valueOf(v), stock: v.stock }))),
+    };
+  }
+  const rows = new Map<string, ProductForm["variants"][number]>();
+  for (const v of variants) {
+    const row = rows.get(valueOf(v)) ?? { value: valueOf(v), stock: 0, fitStock: Object.fromEntries(variantFits.map((f) => [f, 0])) };
+    // Varian tanpa Fit (sisa simpan yang tidak tuntas) → stoknya ikut Fit pertama, supaya tidak hilang saat disimpan ulang.
+    const fit = v.options?.fit || variantFits[0];
+    row.fitStock![fit] = (row.fitStock![fit] ?? 0) + v.stock;
+    row.stock += v.stock;
+    rows.set(row.value, row);
+  }
+  return { optionKey, fits: variantFits, rows: sorted([...rows.values()]) };
+}
+
+const SIZE_ORDER = ["XS", "S", "M", "L", "XL", "XXL", "XXXL"];
+
 const loadProductForms = cache(async (): Promise<ProductForm[]> => {
   if (isSupabaseConfigured) {
     const supabase = await createSupabaseServerClient();
@@ -149,7 +186,8 @@ const loadProductForms = cache(async (): Promise<ProductForm[]> => {
     if (error) throw new Error(`Gagal memuat produk: ${error.message}`);
     return (data ?? []).map((p) => {
       const variants = (p.product_variants as { options: Record<string, string>; stock: number }[]) ?? [];
-      const optionKey = Object.keys(variants[0]?.options ?? {})[0] ?? "";
+      const attributes = (p.attributes as Record<string, string> | null) ?? {};
+      const { optionKey, fits, rows } = variantRows(variants, p.category === TSHIRT_CATEGORY ? attributes.fit : undefined);
       return {
         id: p.id,
         slug: p.slug,
@@ -157,8 +195,9 @@ const loadProductForms = cache(async (): Promise<ProductForm[]> => {
         name: p.name,
         subtitle: p.subtitle ?? "",
         category: p.category,
-        fit: (p.attributes as Record<string, string> | null)?.fit ?? "",
-        color: (p.attributes as Record<string, string> | null)?.color ?? "",
+        fit: attributes.fit ?? "",
+        fits,
+        color: attributes.color ?? "",
         price: p.price,
         compareAtPrice: p.compare_at_price,
         description: p.description ?? "",
@@ -172,7 +211,7 @@ const loadProductForms = cache(async (): Promise<ProductForm[]> => {
           .map((i) => ({ path: i.path, alt: i.alt, position: i.position ?? "" })),
         cardImage: (p.card_image as string | null) ?? "",
         optionKey,
-        variants: variants.map((v) => ({ value: optionKey ? (v.options[optionKey] ?? "") : "default", stock: v.stock })),
+        variants: rows,
       } satisfies ProductForm;
     });
   }
@@ -188,6 +227,7 @@ const loadProductForms = cache(async (): Promise<ProductForm[]> => {
       subtitle: p.subtitle ?? "",
       category: p.category,
       fit: "",
+      fits: [],
       color: "",
       price: p.price,
       compareAtPrice: p.compareAtPrice ?? null,
@@ -241,7 +281,7 @@ export async function listProducts(): Promise<AdminProduct[]> {
 export async function productChoices(): Promise<{ name: string; variants: string[]; price: number }[]> {
   return (await loadProductForms())
     .filter((p) => p.status !== "archived")
-    .map((p) => ({ name: p.name, variants: p.optionKey ? p.variants.map((v) => v.value) : [], price: p.price }));
+    .map((p) => ({ name: p.name, variants: variantLabels(p), price: p.price }));
 }
 
 export async function getProductForm(slug: string): Promise<ProductForm | null> {
@@ -257,6 +297,7 @@ export function emptyProductForm(): ProductForm {
     subtitle: "",
     category: "apparel",
     fit: "",
+    fits: [],
     color: "",
     price: 0,
     compareAtPrice: null,

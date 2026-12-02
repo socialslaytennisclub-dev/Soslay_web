@@ -624,8 +624,13 @@ export type ProductForm = {
   /** Baris kecil di kartu Shop, mis. "Oversized fit T-shirt". */
   subtitle: string;
   category: "apparel" | "socks" | "pin" | "figure" | "racket" | "accessory";
-  /** Atribut tetap (satu nilai) yang tampil sebagai pilihan di halaman produk. */
+  /** Atribut tetap (satu nilai) yang tampil sebagai pilihan di halaman produk. Kategori T-Shirt memakai `fits`. */
   fit: string;
+  /**
+   * T-Shirt: Fit yang tersedia. Satu → atribut tetap (seperti `fit`); dua atau lebih → pembeli memilih Fit dan stok
+   * dicatat per Fit di tiap varian (`fitStock`).
+   */
+  fits: string[];
   color: string;
   price: number;
   compareAtPrice: number | null;
@@ -640,7 +645,8 @@ export type ProductForm = {
   cardImage: string;
   /** Kunci pilihan varian ("size", "grip") — kosong = satu varian tanpa pilihan. */
   optionKey: string;
-  variants: { value: string; stock: number }[];
+  /** `stock` = total baris; `fitStock` (T-Shirt dengan beberapa Fit) = stok per Fit, mis. {"Oversized Fit": 5}. */
+  variants: { value: string; stock: number; fitStock?: Record<string, number> }[];
 };
 
 /** Form edit venue (tabel venues). */

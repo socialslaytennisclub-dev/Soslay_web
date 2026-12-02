@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { discardUploads, uploadPublicImage } from "../../storage";
-import { canonicalTshirtFit, TSHIRT_CATEGORY, TSHIRT_FITS } from "@/lib/product-fit";
+import { canonicalTshirtFit, fitSkuPart, hasFitVariants, TSHIRT_CATEGORY, TSHIRT_FITS } from "@/lib/product-fit";
+import { planVariantSync, type ExistingVariant } from "@/lib/product-variants";
 import { isKnownCity, isVenueTimezone, VENUE_FACILITIES, VENUE_SURFACES } from "@/lib/venue-options";
 import { monthKey } from "../time";
 import type { ProductForm, VenueForm } from "../types";
@@ -31,28 +32,51 @@ function validateProduct(p: ProductForm): string | null {
   if (!p.variants.length) return "Minimal satu varian.";
   if (p.variants.some((v) => !v.value.trim() || !Number.isInteger(v.stock) || v.stock < 0)) return "Setiap varian butuh nama dan stok ≥ 0.";
   if (new Set(p.variants.map((v) => v.value.trim().toLowerCase())).size !== p.variants.length) return "Nama varian tidak boleh dobel.";
+  if (hasFitVariants(p) && p.variants.some((v) => p.fits.some((f) => !Number.isInteger(v.fitStock?.[f]) || v.fitStock![f] < 0))) return "Isi stok ≥ 0 untuk setiap Fit.";
   if (p.images.some((i) => !isImagePath(i.path)) || (p.cardImage && !isImagePath(p.cardImage))) return "Path foto harus diawali /images/ atau https://.";
   return null;
 }
 
-/**
- * Fit tersimpan: untuk T-Shirt dibakukan ke salah satu pilihan (beda huruf besar/kecil diterima). Nilai lama di luar
- * pilihan hanya boleh kalau produk itu sudah T-Shirt dan Fit-nya tidak diubah.
- */
-async function productFit(
-  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
-  input: ProductForm,
-): Promise<{ fit: string } | { error: string }> {
-  const fit = input.fit.trim();
-  if (input.category !== TSHIRT_CATEGORY || !fit) return { fit };
-  const canonical = canonicalTshirtFit(fit);
-  if (canonical) return { fit: canonical };
-  const invalid = { error: `Fit T-Shirt harus ${TSHIRT_FITS.join(" atau ")}.` };
-  if (!input.id) return invalid;
-  const { data, error } = await supabase.from("products").select("category, attributes").eq("id", input.id).maybeSingle();
+type Supabase = Awaited<ReturnType<typeof createSupabaseServerClient>>;
+
+/** Fit yang sudah tersimpan untuk produk T-Shirt ini (atribut + varian); kosong untuk produk baru/bukan T-Shirt. */
+async function storedTshirtFits(supabase: Supabase, id: string | null): Promise<Set<string> | { error: string }> {
+  if (!id) return new Set();
+  const { data, error } = await supabase.from("products").select("category, attributes, product_variants(options)").eq("id", id).maybeSingle();
   if (error) return { error: `Gagal membaca produk: ${error.message}` };
-  const stored = (data?.attributes as Record<string, string> | null)?.fit?.trim();
-  return data?.category === TSHIRT_CATEGORY && stored === fit ? { fit } : invalid;
+  if (data?.category !== TSHIRT_CATEGORY) return new Set();
+  const fits = [
+    (data.attributes as Record<string, string> | null)?.fit,
+    ...((data.product_variants as { options: Record<string, string> }[] | null) ?? []).map((v) => v.options?.fit),
+  ];
+  return new Set(fits.filter((f): f is string => Boolean(f)).map((f) => f.trim()));
+}
+
+/**
+ * Fit yang disimpan. Bukan T-Shirt: `fit` apa adanya (atribut). T-Shirt: `fits` dibakukan ke pilihan (beda huruf
+ * besar/kecil diterima); Fit lama di luar pilihan hanya boleh kalau produk tersimpan sudah T-Shirt dengan Fit itu.
+ * Satu Fit → atribut tetap; beberapa → varian per Fit (`variantFits` = [kunci di fitStock form, nilai tersimpan]).
+ */
+async function productFits(supabase: Supabase, input: ProductForm): Promise<{ attributeFit: string; variantFits: [string, string][] } | { error: string }> {
+  if (input.category !== TSHIRT_CATEGORY) return { attributeFit: input.fit.trim(), variantFits: [] };
+  const pairs: [string, string][] = [];
+  let stored: Set<string> | undefined;
+  for (const raw of input.fits) {
+    const fit = raw.trim();
+    if (!fit) continue;
+    let value = canonicalTshirtFit(fit);
+    if (!value) {
+      if (!stored) {
+        const result = await storedTshirtFits(supabase, input.id);
+        if (!(result instanceof Set)) return result;
+        stored = result;
+      }
+      if (!stored.has(fit)) return { error: `Fit T-Shirt harus ${TSHIRT_FITS.join(" atau ")}.` };
+      value = fit;
+    }
+    if (!pairs.some(([, v]) => v === value)) pairs.push([raw, value]);
+  }
+  return pairs.length === 1 ? { attributeFit: pairs[0][1], variantFits: [] } : { attributeFit: "", variantFits: pairs };
 }
 
 export async function saveProduct(input: ProductForm): Promise<ActionResult> {
@@ -62,9 +86,9 @@ export async function saveProduct(input: ProductForm): Promise<ActionResult> {
   if (invalid) return fail(invalid);
 
   const supabase = await createSupabaseServerClient();
-  const fitResult = await productFit(supabase, input);
+  const fitResult = await productFits(supabase, input);
   if ("error" in fitResult) return fail(fitResult.error);
-  const { fit } = fitResult;
+  const { attributeFit: fit, variantFits } = fitResult;
   const row = {
     name: input.name.trim(),
     subtitle: input.subtitle.trim() || null,
@@ -105,21 +129,39 @@ export async function saveProduct(input: ProductForm): Promise<ActionResult> {
     if (error) return fail(`Produk tersimpan, tapi foto gagal: ${error.message}`);
   }
 
-  // Varian: upsert per pilihan, hapus yang dibuang (order lama menyimpan snapshot nama, aman).
+  // Varian: satu baris per pilihan (order lama menyimpan snapshot nama, aman).
   const key = input.optionKey.trim();
   const sku = row.sku;
-  const wanted = input.variants.map((v) => ({
-    product_id: id,
-    sku: `${sku}-${slugify(v.value).toUpperCase() || "DEFAULT"}`,
-    options: key ? { [key]: v.value.trim() } : {},
-    stock: v.stock,
-  }));
-  const { data: existing } = await supabase.from("product_variants").select("id, sku").eq("product_id", id);
-  const keep = new Set(wanted.map((w) => w.sku));
-  const removed = (existing ?? []).filter((v) => !keep.has(v.sku as string)).map((v) => v.id as string);
-  if (removed.length) await supabase.from("product_variants").delete().in("id", removed);
-  const { error: variantError } = await supabase.from("product_variants").upsert(wanted, { onConflict: "sku" });
-  if (variantError) return fail(`Produk tersimpan, tapi varian gagal: ${variantError.message}`);
+  // T-Shirt beberapa Fit: satu varian per Fit × pilihan, mis. SOS-APP-010-OVERSIZED-M → {"fit":"Oversized Fit","size":"M"}.
+  const wanted = input.variants.flatMap((v) => {
+    const name = slugify(v.value).toUpperCase() || "DEFAULT";
+    const options = key ? { [key]: v.value.trim() } : {};
+    if (variantFits.length < 2) return [{ product_id: id, sku: `${sku}-${name}`, options, stock: v.stock }];
+    return variantFits.map(([formFit, fit]) => ({
+      product_id: id,
+      sku: `${sku}-${fitSkuPart(fit)}${key ? `-${name}` : ""}`,
+      options: { ...options, fit },
+      stock: v.fitStock?.[formFit] ?? 0,
+    }));
+  });
+  // Baris lama dipakai ulang (order pending tetap terhubung → stok kembali saat batal); hanya sisa yang dihapus.
+  // Tanpa transaksi: kalau gagal di tengah, simpan ulang menyelesaikannya (loader menggabungkan sisa varian lama).
+  const retry = "Simpan sekali lagi untuk menyelesaikan.";
+  const { data: existing, error: existingError } = await supabase.from("product_variants").select("id, sku, options").eq("product_id", id);
+  if (existingError) return fail(`Produk tersimpan, tapi varian gagal dibaca: ${existingError.message}`);
+  const plan = planVariantSync((existing ?? []) as ExistingVariant[], wanted, fit);
+  if (plan.deletes.length) {
+    const { error } = await supabase.from("product_variants").delete().in("id", plan.deletes);
+    if (error) return fail(`Produk tersimpan, tapi varian lama gagal dihapus: ${error.message}. ${retry}`);
+  }
+  for (const { id: variantId, row: w } of plan.updates) {
+    const { error } = await supabase.from("product_variants").update({ sku: w.sku, options: w.options, stock: w.stock }).eq("id", variantId);
+    if (error) return fail(`Produk tersimpan, tapi varian gagal: ${error.message}. ${retry}`);
+  }
+  if (plan.inserts.length) {
+    const { error } = await supabase.from("product_variants").insert(plan.inserts);
+    if (error) return fail(`Produk tersimpan, tapi varian gagal: ${error.message}. ${retry}`);
+  }
 
   await audit(auth.userId, `${input.id ? "mengubah" : "menambah"} produk ${row.name}`, "product", id);
   refreshShop(slug);

@@ -10,6 +10,7 @@ import { getShopCatalog } from "@/server/public/products";
 import { removePrivateFile, uploadPrivateFile } from "@/server/storage";
 import { demoOrders, demoProofFiles, nextDemoCode } from "./demo-store";
 import { notifyAdminOrder } from "./notify";
+import { missingChoice } from "./line-options";
 import { placeOrderWith } from "./place-order";
 import { getCheckoutContext, PROOF_BUCKET } from "./orders";
 import { getShopBank } from "./settings";
@@ -24,6 +25,8 @@ const refresh = (code?: string) => {
 
 export async function placeOrder(lines: CheckoutLine[], ship: ShipInput): Promise<ShopResult<{ code: string }>> {
   if (!lines.length) return { ok: false, error: "Belum ada produk dipilih." };
+  const missing = await missingChoice(lines);
+  if (missing) return { ok: false, error: missing };
   if (!isSupabaseConfigured) return placeDemoOrder(lines, ship);
 
   return placeOrderWith(await createSupabaseServerClient("member"), lines, ship);

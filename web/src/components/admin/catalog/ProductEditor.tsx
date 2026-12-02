@@ -2,9 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useId, useState, useTransition } from "react";
+import { useId, useState, useTransition, type CSSProperties } from "react";
 import { cx } from "@/lib/cx";
-import { canonicalTshirtFit, TSHIRT_CATEGORY, TSHIRT_FITS } from "@/lib/product-fit";
+import { canonicalTshirtFit, hasFitVariants, sortFits, TSHIRT_CATEGORY, TSHIRT_FITS } from "@/lib/product-fit";
 import { deleteProduct, saveProduct } from "@/server/admin/actions/catalog";
 import type { ProductForm } from "@/server/admin/types";
 import styles from "../activities/SessionEditor.module.css";
@@ -35,25 +35,67 @@ const OPTION_KEYS = [
 
 const digits = (v: string) => v.replace(/\D/g, "");
 
+/** "Tanpa pilihan": semua varian digabung jadi satu baris (stok per Fit ikut dijumlah). */
+function mergeVariants(p: ProductForm): ProductForm["variants"][number] {
+  const stock = p.variants.reduce((sum, v) => sum + v.stock, 0);
+  if (!hasFitVariants(p)) return { value: "default", stock };
+  const fitStock = Object.fromEntries(p.fits.map((f) => [f, p.variants.reduce((sum, v) => sum + (v.fitStock?.[f] ?? 0), 0)]));
+  return { value: "default", stock, fitStock };
+}
+
 /** Tambah / edit produk Shop. Foto memakai gambar yang sudah ada sampai upload tersedia. */
 export function ProductEditor({ initial, categories, imageOptions, initialNotice }: Props) {
   const [p, setP] = useState(initial);
   const [saving, start] = useTransition();
   const set = <K extends keyof ProductForm>(key: K, value: ProductForm[K]) => setP((prev) => ({ ...prev, [key]: value }));
   const isNew = !initial.id && !initial.slug;
-  // Fit T-Shirt: pilihan baku (beda huruf besar/kecil dianggap sama) + Fit lama produk T-Shirt yang sudah tersimpan
-  // (dari `initial`, jadi tetap bisa dipilih kembali). Sama dengan aturan simpan di server (productFit).
+  // Fit T-Shirt (bagian "Harga & varian"): pilihan baku + Fit lama milik produk T-Shirt yang sudah tersimpan (dari
+  // `initial`, jadi tetap bisa dicentang kembali). Sama dengan aturan simpan di server (productFits).
   const isTshirt = p.category === TSHIRT_CATEGORY;
-  const legacyFit = initial.category === TSHIRT_CATEGORY && !canonicalTshirtFit(initial.fit) ? initial.fit.trim() : "";
-  const allowedTshirtFit = (fit: string) => canonicalTshirtFit(fit) ?? (legacyFit && fit.trim() === legacyFit ? legacyFit : null);
-  const fitValue = allowedTshirtFit(p.fit) ?? "";
-  const fitOptions = legacyFit ? [...TSHIRT_FITS, legacyFit] : [...TSHIRT_FITS];
-  const otherFit = isTshirt && canonicalTshirtFit(fitValue) ? TSHIRT_FITS.find((f) => f !== fitValue) : undefined;
-  const subtitleConflict = otherFit !== undefined && new RegExp(`\\b${otherFit.split(" ")[0]}\\b`, "i").test(p.subtitle);
+  const legacyFits = initial.category === TSHIRT_CATEGORY ? initial.fits.filter((f) => !canonicalTshirtFit(f)) : [];
+  const fitChoices = [...TSHIRT_FITS, ...legacyFits];
+  const multiFit = hasFitVariants(p);
+  const singleFit = isTshirt && p.fits.length === 1 ? p.fits[0] : "";
+  // Subjudul vs Fit: satu Fit → peringatan bila subjudul menyebut Fit lain; beberapa Fit → bila menyebut salah satunya.
+  const mentions = (fit: string) => new RegExp(`\\b${fit.split(" ")[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(p.subtitle);
+  const subtitleHint = multiFit
+    ? p.fits.some(mentions) && `Subjudul menyebut satu fit, padahal pembeli bisa memilih ${p.fits.join(" atau ")}.`
+    : singleFit && TSHIRT_FITS.some((f) => f !== singleFit && mentions(f)) && `Subjudul menyebut fit lain — Fit yang dipilih: ${singleFit}.`;
+  const subtitleConflict = Boolean(subtitleHint);
   const subtitleHintId = useId();
-  /** Pindah ke T-Shirt: teks Fit bebas dari kategori lain tidak berlaku → dikosongkan. */
+
+  /** Pindah kategori: ke T-Shirt, Fit yang sah ikut jadi pilihan; keluar dari T-Shirt, stok per Fit digabung. */
   const setCategory = (category: ProductForm["category"]) =>
-    setP((prev) => ({ ...prev, category, fit: category === TSHIRT_CATEGORY && !allowedTshirtFit(prev.fit) ? "" : prev.fit }));
+    setP((prev) => {
+      if (category === prev.category) return prev;
+      if (category === TSHIRT_CATEGORY) {
+        const fit = canonicalTshirtFit(prev.fit) ?? (legacyFits.includes(prev.fit.trim()) ? prev.fit.trim() : null);
+        return { ...prev, category, fits: fit ? [fit] : [] };
+      }
+      const fit = prev.category === TSHIRT_CATEGORY && prev.fits.length === 1 ? prev.fits[0] : prev.category === TSHIRT_CATEGORY ? "" : prev.fit;
+      return { ...prev, category, fit, fits: [], variants: prev.variants.map((v) => ({ value: v.value, stock: v.stock })) };
+    });
+
+  /** Centang/lepas Fit. Dari satu ke dua Fit, stok lama milik Fit pertama; kembali ke satu, stok Fit tersisa dipakai. */
+  const toggleFit = (fit: string) => {
+    const removing = p.fits.includes(fit);
+    const lost = removing && multiFit ? p.variants.reduce((sum, v) => sum + (v.fitStock?.[fit] ?? 0), 0) : 0;
+    if (lost > 0 && !window.confirm(`Lepas ${fit}? Stok ${fit} (${lost} pcs) akan dihapus.`)) return;
+    setP((prev) => {
+      const fits = sortFits(prev.fits.includes(fit) ? prev.fits.filter((f) => f !== fit) : [...prev.fits, fit]);
+      const variants = prev.variants.map((v) => {
+        if (fits.length <= 1) {
+          if (!v.fitStock) return v;
+          return { value: v.value, stock: fits[0] ? (v.fitStock[fits[0]] ?? 0) : v.stock };
+        }
+        const before = v.fitStock ?? (prev.fits[0] ? { [prev.fits[0]]: v.stock } : {});
+        const fitStock = Object.fromEntries(fits.map((f) => [f, before[f] ?? 0]));
+        return { value: v.value, fitStock, stock: Object.values(fitStock).reduce((a, b) => a + b, 0) };
+      });
+      return { ...prev, fits, variants };
+    });
+  };
+
   const totalStock = p.variants.reduce((sum, v) => sum + v.stock, 0);
 
   const save = () =>
@@ -72,6 +114,12 @@ export function ProductEditor({ initial, categories, imageOptions, initialNotice
 
   const setVariant = (i: number, change: Partial<ProductForm["variants"][number]>) =>
     set("variants", p.variants.map((v, j) => (j === i ? { ...v, ...change } : v)));
+  const setFitStock = (i: number, fit: string, stock: number) => {
+    const fitStock = { ...p.variants[i].fitStock, [fit]: stock };
+    setVariant(i, { fitStock, stock: Object.values(fitStock).reduce((a, b) => a + b, 0) });
+  };
+  const newVariant = (): ProductForm["variants"][number] =>
+    multiFit ? { value: "", stock: 0, fitStock: Object.fromEntries(p.fits.map((f) => [f, 0])) } : { value: "", stock: 0 };
   const setImage = (i: number, change: Partial<ProductForm["images"][number]>) => set("images", p.images.map((img, j) => (j === i ? { ...img, ...change } : img)));
   const moveImage = (i: number, to: number) => {
     if (to < 0 || to >= p.images.length) return;
@@ -140,7 +188,7 @@ export function ProductEditor({ initial, categories, imageOptions, initialNotice
               />
               {subtitleConflict && (
                 <span id={subtitleHintId} className={styles.muted}>
-                  Subjudul menyebut fit lain — Fit yang dipilih: {fitValue}.
+                  {subtitleHint}
                 </span>
               )}
             </div>
@@ -155,24 +203,12 @@ export function ProductEditor({ initial, categories, imageOptions, initialNotice
               </div>
             </fieldset>
             <div className={styles.cols2}>
-              <label className={styles.field}>
-                <span className={styles.label}>Fit (opsional)</span>
-                {isTshirt ? (
-                  <span className={styles.selectWrap}>
-                    <select className={cx(styles.input, styles.select)} value={fitValue} onChange={(e) => set("fit", e.target.value)}>
-                      <option value="">Tidak ditampilkan</option>
-                      {fitOptions.map((fit) => (
-                        <option key={fit} value={fit}>
-                          {canonicalTshirtFit(fit) ? fit : `${fit} (lama)`}
-                        </option>
-                      ))}
-                    </select>
-                    <AdminIcon name="caret-down" size={14} />
-                  </span>
-                ) : (
+              {!isTshirt && (
+                <label className={styles.field}>
+                  <span className={styles.label}>Fit (opsional)</span>
                   <input className={styles.input} value={p.fit} onChange={(e) => set("fit", e.target.value)} placeholder="mis. Relaxed Fit – Semi-Oversized" />
-                )}
-              </label>
+                </label>
+              )}
               <label className={styles.field}>
                 <span className={styles.label}>Warna (opsional)</span>
                 <input className={styles.input} value={p.color} onChange={(e) => set("color", e.target.value)} placeholder="mis. Washed Black" />
@@ -200,6 +236,21 @@ export function ProductEditor({ initial, categories, imageOptions, initialNotice
                 </span>
               </label>
             </div>
+            {isTshirt && (
+              <fieldset className={styles.fieldset}>
+                <legend className={styles.label}>Fit tersedia</legend>
+                <div className={styles.segmentWrap}>
+                  {fitChoices.map((fit) => (
+                    <button key={fit} type="button" aria-pressed={p.fits.includes(fit)} className={cx(styles.option, p.fits.includes(fit) && styles.optionOn)} onClick={() => toggleFit(fit)}>
+                      {canonicalTshirtFit(fit) ? fit : `${fit} (lama)`}
+                    </button>
+                  ))}
+                </div>
+                <span className={styles.muted}>
+                  {multiFit ? "Pembeli memilih Fit di halaman produk — isi stok per Fit." : p.fits.length ? "Satu Fit: tampil sebagai info tetap di halaman produk." : "Tanpa Fit: tidak ditampilkan di halaman produk."}
+                </span>
+              </fieldset>
+            )}
             <fieldset className={styles.fieldset}>
               <legend className={styles.label}>Pilihan varian</legend>
               <div className={styles.segmentWrap}>
@@ -209,35 +260,61 @@ export function ProductEditor({ initial, categories, imageOptions, initialNotice
                     type="button"
                     aria-pressed={p.optionKey === o.value}
                     className={cx(styles.option, p.optionKey === o.value && styles.optionOn)}
-                    onClick={() => setP((prev) => ({ ...prev, optionKey: o.value, variants: o.value ? prev.variants : [{ value: "default", stock: prev.variants.reduce((s, v) => s + v.stock, 0) }] }))}
+                    onClick={() => setP((prev) => ({ ...prev, optionKey: o.value, variants: o.value ? prev.variants : [mergeVariants(prev)] }))}
                   >
                     {o.label}
                   </button>
                 ))}
               </div>
             </fieldset>
-            <ul className={own.variantList}>
+            <ul className={own.variantList} style={multiFit ? ({ "--fits": p.fits.length } as CSSProperties) : undefined}>
+              {multiFit && (
+                <li className={cx(own.variantRow, own.variantRowFits)} aria-hidden>
+                  <span className={styles.muted}>{p.optionKey ? OPTION_KEYS.find((o) => o.value === p.optionKey)?.label : ""}</span>
+                  {p.fits.map((fit) => (
+                    <span key={fit} className={styles.muted}>
+                      {fit}
+                    </span>
+                  ))}
+                </li>
+              )}
               {p.variants.map((v, i) => (
-                <li key={i} className={own.variantRow}>
+                <li key={i} className={cx(own.variantRow, multiFit && own.variantRowFits)}>
                   {p.optionKey ? (
                     <input className={styles.input} aria-label={`Nama varian ${i + 1}`} value={v.value} onChange={(e) => setVariant(i, { value: e.target.value })} placeholder="mis. XL" />
                   ) : (
                     <span className={styles.label}>Stok</span>
                   )}
-                  <span className={styles.affix}>
-                    <input inputMode="numeric" aria-label={`Stok varian ${v.value}`} value={v.stock} onChange={(e) => setVariant(i, { stock: Number(digits(e.target.value)) })} />
-                    <span className={styles.muted}>pcs</span>
-                  </span>
-                  {p.optionKey && p.variants.length > 1 && (
+                  {multiFit ? (
+                    p.fits.map((fit) => (
+                      <span key={fit} className={styles.affix}>
+                        <input
+                          inputMode="numeric"
+                          aria-label={`Stok ${v.value} ${fit}`}
+                          value={v.fitStock?.[fit] ?? 0}
+                          onChange={(e) => setFitStock(i, fit, Number(digits(e.target.value)))}
+                        />
+                        <span className={styles.muted}>pcs</span>
+                      </span>
+                    ))
+                  ) : (
+                    <span className={styles.affix}>
+                      <input inputMode="numeric" aria-label={`Stok varian ${v.value}`} value={v.stock} onChange={(e) => setVariant(i, { stock: Number(digits(e.target.value)) })} />
+                      <span className={styles.muted}>pcs</span>
+                    </span>
+                  )}
+                  {p.optionKey && p.variants.length > 1 ? (
                     <button type="button" className={styles.iconButton} aria-label={`Hapus varian ${v.value}`} onClick={() => set("variants", p.variants.filter((_, j) => j !== i))}>
                       <AdminIcon name="x" size={14} />
                     </button>
+                  ) : (
+                    multiFit && <span />
                   )}
                 </li>
               ))}
             </ul>
             {p.optionKey && (
-              <button type="button" className={styles.addCrew} onClick={() => set("variants", [...p.variants, { value: "", stock: 0 }])}>
+              <button type="button" className={styles.addCrew} onClick={() => set("variants", [...p.variants, newVariant()])}>
                 <AdminIcon name="plus-bold" size={14} />
                 Tambah varian
               </button>
