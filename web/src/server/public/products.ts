@@ -47,6 +47,7 @@ const COLOR_HEX: Record<string, string> = { white: "#FFFFFF", black: "#1C1C1C", 
 
 /** Urutan grup di halaman produk (Figma: Fit → Color → Size). JSONB tidak menjaga urutan kunci. */
 const OPTION_ORDER = ["type", "fit", "color", "size", "grip"];
+const optionRank = (key: string) => (OPTION_ORDER.includes(key) ? OPTION_ORDER.indexOf(key) : OPTION_ORDER.length);
 const SIZE_ORDER = ["XS", "S", "M", "L", "XL", "XXL", "XXXL"];
 
 /** Grup pilihan dari atribut produk (satu nilai) + varian database (mis. {"size":"L"}) — satu grup per kunci. */
@@ -54,9 +55,8 @@ function optionsFromVariants(variants: Row["product_variants"], attributes: Row[
   const groups = new Map<string, Set<string>>();
   for (const [key, value] of Object.entries(attributes ?? {})) if (value) groups.set(key, new Set([value]));
   for (const v of variants) for (const [key, value] of Object.entries(v.options ?? {})) groups.set(key, (groups.get(key) ?? new Set()).add(value));
-  const rank = (key: string) => (OPTION_ORDER.includes(key) ? OPTION_ORDER.indexOf(key) : OPTION_ORDER.length);
   return [...groups]
-    .sort(([a], [b]) => rank(a) - rank(b))
+    .sort(([a], [b]) => optionRank(a) - optionRank(b))
     .map(([key, values]) => ({
       key,
       label: OPTION_LABEL[key] ?? `Select ${key}`,
@@ -64,6 +64,18 @@ function optionsFromVariants(variants: Row["product_variants"], attributes: Row[
         .sort((a, b) => (key === "size" ? SIZE_ORDER.indexOf(a) - SIZE_ORDER.indexOf(b) : 0))
         .map((value) => ({ value, label: value, hex: key === "color" ? COLOR_HEX[value.toLowerCase()] : undefined })),
     }));
+}
+
+/**
+ * Pilihan di halaman produk. Pilihan bawaan konten tetap dipakai, kecuali produk punya varian per Fit (T-Shirt
+ * beberapa Fit, diatur dari admin): grup dari database menang, grup konten yang tidak ada di database tetap ikut.
+ */
+function productOptions(p: Row, contentOptions: ProductOptionGroup[] | undefined): ProductOptionGroup[] {
+  const fromDb = optionsFromVariants(p.product_variants, p.attributes);
+  if (!contentOptions) return fromDb;
+  if (!p.product_variants.some((v) => v.options?.fit)) return contentOptions;
+  const extra = contentOptions.filter((g) => !fromDb.some((d) => d.key === g.key));
+  return [...fromDb, ...extra].sort((a, b) => optionRank(a.key) - optionRank(b.key));
 }
 
 export const getShopCatalog = cache(async (): Promise<ShopCatalog> => {
@@ -104,7 +116,7 @@ export const getShopCatalog = cache(async (): Promise<ShopCatalog> => {
       description: p.description ?? contentDetail?.description ?? "",
       details: p.details?.length ? p.details : (contentDetail?.details ?? []),
       material: p.material ?? contentDetail?.material ?? "",
-      options: contentDetail?.options ?? optionsFromVariants(p.product_variants, p.attributes),
+      options: productOptions(p, contentDetail?.options),
       gallery: images.length ? images.map((i) => ({ src: i.path, alt: i.alt || p.name, position: i.position ?? undefined })) : (contentDetail?.gallery ?? []),
       sizeGuide: p.show_size_guide,
     };
