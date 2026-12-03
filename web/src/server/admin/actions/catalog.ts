@@ -218,9 +218,11 @@ function validateVenue(v: VenueForm): string | null {
   return null;
 }
 
-export async function saveVenue(input: VenueForm): Promise<ActionResult> {
+export async function saveVenue(form: VenueForm): Promise<ActionResult> {
   const auth = await requireEditor("venues");
   if ("error" in auth) return fail(auth.error);
+  // Tab admin yang dibuka sebelum fitur tipe olahraga tidak mengirim `sport` → anggap tennis.
+  const input = { ...form, sport: form.sport ?? "tennis" };
   const invalid = validateVenue(input);
   if (invalid) return fail(invalid);
 
@@ -253,7 +255,7 @@ export async function saveVenue(input: VenueForm): Promise<ActionResult> {
   let { error } = await write(row);
   // Kolom sport belum ada (migrasi 20261203070000_venue_sport.sql belum dijalankan): venue tennis tetap tersimpan.
   if (error && /\bsport\b/.test(error.message) && (error.code === "PGRST204" || error.code === "42703")) {
-    if (input.sport !== "tennis") return fail("Tipe olahraga Padel belum bisa disimpan — jalankan migrasi 20261203070000_venue_sport.sql di Supabase dulu.");
+    if (input.sport !== "tennis") return fail("Tipe olahraga Padel belum bisa disimpan — jalankan migrasi 20261203070000_venue_sport.sql di Supabase. Kalau sudah, muat ulang schema cache (SQL: NOTIFY pgrst, 'reload schema';) lalu simpan lagi.");
     const withoutSport: Partial<typeof row> = { ...row };
     delete withoutSport.sport;
     ({ error } = await write(withoutSport));

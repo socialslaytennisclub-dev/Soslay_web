@@ -20,10 +20,18 @@ const SORTS = [
 type Sort = (typeof SORTS)[number]["value"];
 
 /** Admin / 07 Venues (Figma 25:5882). Tampil/sembunyi & edit tersimpan ke Supabase. */
-export function VenueGrid({ initial, monthLabel }: { initial: AdminVenue[]; monthLabel: string }) {
+export function VenueGrid({ initial, monthLabel, initialSport }: { initial: AdminVenue[]; monthLabel: string; initialSport: VenueSport | "all" }) {
   const [venues, setVenues] = useState(initial);
   const [city, setCity] = useState<string>("all");
-  const [sport, setSport] = useState<VenueSport | "all">("all");
+  const [sport, setSportState] = useState(initialSport);
+  // Filter olahraga ikut di URL (?sport=padel) — tetap terpilih saat kembali (Back) atau refresh.
+  const setSport = (next: VenueSport | "all") => {
+    setSportState(next);
+    const url = new URL(window.location.href);
+    if (next === "all") url.searchParams.delete("sport");
+    else url.searchParams.set("sport", next);
+    window.history.replaceState(null, "", url);
+  };
   const [sort, setSort] = useState<Sort>("popular");
   const [pending, startToggle] = useTransition();
 
