@@ -1,6 +1,5 @@
 import type { PageHeroContent } from "@/components/sections/PageHero/PageHero";
 import type { City } from "@/lib/format";
-import type { VenueSport } from "@/lib/venue-options";
 
 /**
  * Data venue — satu sumber untuk homepage, halaman Venue, dan (nanti) Venue detail.
@@ -12,8 +11,6 @@ export type Venue = {
   name: string;
   /** Wilayah filter website (Jakarta / Tangerang / Yogyakarta / Bali), atau kota master bila belum punya filter. */
   city: City | (string & {});
-  /** Tipe olahraga (master venue) — kosong = tennis. */
-  sport?: VenueSport;
   /** Karakter venue: Indoor, Rooftop, Outdoor, Premium, Tropical. */
   type: string;
   image: string;

@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { cx } from "@/lib/cx";
-import { VENUE_SPORTS, websiteRegion, type VenueSport } from "@/lib/venue-options";
+import { VENUE_SPORTS, venueSportLabel, websiteRegion, type VenueSport } from "@/lib/venue-options";
 import { setVenueVisible } from "@/server/admin/actions/catalog";
 import type { AdminVenue } from "@/server/admin/types";
 import { AdminIcon } from "../ui/AdminIcon";
@@ -43,7 +43,6 @@ export function VenueGrid({ initial, monthLabel }: { initial: AdminVenue[]; mont
   const cities = [...new Set(["Jakarta", "Bali", ...venues.map((v) => groupOf(v.city))])];
   // Filter olahraga dulu — jumlah di tab kota mengikuti olahraga yang dipilih.
   const bySport = venues.filter((v) => sport === "all" || v.sport === sport);
-  const sportLabel = (s: VenueSport) => VENUE_SPORTS.find((x) => x.value === s)?.label ?? s;
   const shown = bySport
     .filter((v) => city === "all" || groupOf(v.city) === city)
     .sort((a, b) =>
@@ -96,7 +95,7 @@ export function VenueGrid({ initial, monthLabel }: { initial: AdminVenue[]; mont
 
       {shown.length === 0 && (
         <p className={styles.empty}>
-          {sport === "all" ? "Belum ada venue di kota ini." : `Belum ada venue ${sportLabel(sport)}${city === "all" ? "" : ` di ${city}`}.`}
+          {sport === "all" ? "Belum ada venue di kota ini." : `Belum ada venue ${venueSportLabel(sport)}${city === "all" ? "" : ` di ${city}`}.`}
         </p>
       )}
       <ul className={styles.venueGrid}>
@@ -122,7 +121,7 @@ export function VenueGrid({ initial, monthLabel }: { initial: AdminVenue[]; mont
                   </Link>
                 </h2>
                 <p className={styles.muted}>
-                  {v.city} · {sportLabel(v.sport)} · {v.type}
+                  {v.city} · {venueSportLabel(v.sport)} · {v.type}
                   {v.note && ` · ${v.note}`}
                 </p>
               </div>

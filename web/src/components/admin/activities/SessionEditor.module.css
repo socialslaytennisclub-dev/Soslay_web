@@ -189,7 +189,7 @@
   gap: var(--space-16);
 }
 
-/* Beberapa grup chip sejajar (Tipe olahraga + Tipe court di editor venue); turun baris bila tidak muat. */
+/* Beberapa grup chip (SingleChips/MultiChips) sejajar dalam satu baris; turun baris bila tidak muat. */
 .chipRow {
   display: flex;
   flex-wrap: wrap;

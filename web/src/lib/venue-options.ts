@@ -30,6 +30,8 @@ export type VenueSport = (typeof VENUE_SPORTS)[number]["value"];
 
 export const isVenueSport = (value: string): value is VenueSport => VENUE_SPORTS.some((s) => s.value === value);
 
+export const venueSportLabel = (sport: VenueSport) => VENUE_SPORTS.find((s) => s.value === sport)!.label;
+
 /** Nilai kolom sport dari database → tipe olahraga (data lama / kosong = tennis). */
 export const toVenueSport = (value: string | null | undefined): VenueSport => (value && isVenueSport(value) ? value : "tennis");
 

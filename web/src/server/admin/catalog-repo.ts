@@ -63,7 +63,7 @@ const loadVenueForms = cache(async (): Promise<VenueForm[]> => {
     name: v.name,
     city: LEGACY_CITY[v.city] ?? v.city,
     area: "",
-    sport: v.sport ?? "tennis",
+    sport: "tennis",
     type: v.type,
     address: "",
     mapsUrl: "",
