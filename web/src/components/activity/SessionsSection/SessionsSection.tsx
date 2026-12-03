@@ -30,19 +30,23 @@ export function SessionsSection({ upcoming, past, filter, featuredShown = false,
         <Container className={styles.inner}>
           {filter}
 
-          {noUpcoming ? (
-            <div className={styles.empty} role="status">
-              <Text variant="title-24" tone="primary">
-                {empty.title}
-              </Text>
-              <Text variant="body-16" tone="primary" muted>
-                {empty.description}
-              </Text>
-            </div>
-          ) : (
-            <SessionGrid id="sessions-upcoming" {...activityPage.upcoming} sessions={upcoming} aside={<GuidePrompt />} />
-          )}
-          <MemberSessions type={type} />
+          {!noUpcoming && <SessionGrid id="sessions-upcoming" {...activityPage.upcoming} sessions={upcoming} aside={<GuidePrompt />} />}
+          {/* Pesan kosong diserahkan ke MemberSessions: tidak tampil bila member yang login punya sesi "Member". */}
+          <MemberSessions
+            type={type}
+            empty={
+              noUpcoming && (
+                <div className={styles.empty} role="status">
+                  <Text variant="title-24" tone="primary">
+                    {empty.title}
+                  </Text>
+                  <Text variant="body-16" tone="primary" muted>
+                    {empty.description}
+                  </Text>
+                </div>
+              )
+            }
+          />
         </Container>
       </section>
 
