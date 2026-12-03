@@ -9,6 +9,7 @@ import { formatRupiahPlain, LEVEL_LABEL } from "@/lib/admin-labels";
 import { cx } from "@/lib/cx";
 import { TRIP_TYPE } from "@/lib/trips";
 import { shrinkImage } from "@/lib/image-resize";
+import { SESSION_DESCRIPTION_MAX } from "@/lib/session-limits";
 import { isSessionEnded, participantRemoveLock, participantsLockReason } from "@/lib/session-lock";
 import { memberInviteWaLink } from "@/lib/wa-invite";
 import { clearParticipants, removeParticipants } from "@/server/admin/actions/play";
@@ -579,7 +580,7 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
               </div>
             </fieldset>
 
-            <TextArea label="Deskripsi" value={description} onChange={setDescription} maxLength={500} />
+            <TextArea label="Deskripsi" value={description} onChange={setDescription} maxLength={SESSION_DESCRIPTION_MAX} rows={8} />
 
             <div className={styles.field}>
               <span className={styles.label}>Foto cover *</span>

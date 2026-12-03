@@ -11,6 +11,7 @@ import { FINANCE_PROOF_BUCKET } from "../finance-repo";
 import { findMemberById, findMemberByPhone, searchMembers, type MemberIdentity } from "../identity";
 import { getTrip } from "../trips-repo";
 import { audit, confirmLinkResult, invalidCrew, PUBLIC_SESSION_PATHS, refreshPaths, requireEditor, SLOTS_PATH, syncSessionHosts, type ActionResult, type ConfirmLinkResult, type CrewMemberInput } from "./common";
+import { SESSION_DESCRIPTION_MAX } from "@/lib/session-limits";
 
 /**
  * Aksi Tennis Escape = Trip (BR-22): simpan trip (info, activity, rundown, paket), arsip / duplikat,
@@ -84,6 +85,7 @@ const okInt = (n: number, min = 0) => Number.isInteger(n) && n >= min && n <= 1_
 
 function validate(input: TripInput): string | null {
   if (!input.title.trim()) return "Judul trip wajib diisi.";
+  if (input.description.length > SESSION_DESCRIPTION_MAX) return `Deskripsi maksimal ${SESSION_DESCRIPTION_MAX.toLocaleString("id-ID")} karakter.`;
   if (!DAY_RE.test(input.startsOn) || !DAY_RE.test(input.endsOn) || input.endsOn < input.startsOn) return "Tanggal trip tidak valid.";
   if (!okInt(input.priceNormal) || !okInt(input.packageQuota) || !okInt(input.minDp)) return "Harga, kuota & minimal DP harus angka.";
   if (input.priceEarlyBird !== null && (!okInt(input.priceEarlyBird) || input.priceEarlyBird > input.priceNormal)) return "Harga early bird tidak boleh di atas harga normal.";

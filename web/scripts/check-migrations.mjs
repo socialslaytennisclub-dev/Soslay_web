@@ -3106,5 +3106,11 @@ console.log(`✓ uji perilaku: member_code ${code}, poin & tier otomatis, protek
   await db.query(`update sessions set book_via_kuy = false where id = $1`, [s]);
   await db.query(`update sessions set visibility = 'members' where id = $1`, [s]);
   console.assert((await db.query(`select * from public_session_people('web-booking')`)).rows.length === 0, "peserta sesi khusus member tampil publik");
+  // Deskripsi maks. 5.000 karakter (20261203060000).
+  await db.query(`update sessions set description = repeat('x', 5000) where id = $1`, [s]);
+  const tooLong = await db.query(`update sessions set description = repeat('x', 5001) where id = $1`, [s]).then(() => false, () => true);
+  console.assert(tooLong, "deskripsi > 5000 karakter diterima");
+  const tripTooLong = await db.query(`insert into trips (slug, title, description, area, starts_on, ends_on) values ('trip-long', 'T', repeat('x', 5001), 'Bali', current_date, current_date)`).then(() => false, () => true);
+  console.assert(tripTooLong, "deskripsi trip > 5000 karakter diterima");
   console.log("✓ booking web: lewat batas bayar tidak dihitung kuota, belum lunas tidak bisa check-in mandiri, booking ulang mulai bersih");
 }

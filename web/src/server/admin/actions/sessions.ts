@@ -3,6 +3,7 @@
 import { DEFAULT_TARGET_POINTS, hasTargetTotal, SCORE_MAX } from "@/lib/americano";
 import { redirect } from "next/navigation";
 import { isActivityType } from "@/content/activity";
+import { SESSION_DESCRIPTION_MAX } from "@/lib/session-limits";
 import { wibAt } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { normalizeBookingUrl, slugify } from "@/lib/text";
@@ -68,6 +69,14 @@ function refresh(id?: string) {
   refreshPaths(...PUBLIC_SESSION_PATHS, ...(id ? [`/admin/activities/${id}`] : []));
 }
 
+/** Pesan database yang bisa dipahami admin (mis. batas deskripsi di DB belum diperbarui). */
+function dbMessage(message: string): string {
+  if (/sessions_description_check/.test(message)) {
+    return "Deskripsi terlalu panjang untuk database — migrasi 20261203060000_session_description_5000.sql (batas 5.000 karakter) belum dijalankan.";
+  }
+  return message;
+}
+
 function validate(input: SessionInput): string | null {
   if (!input.title.trim()) return "Judul sesi wajib diisi.";
   if (!isActivityType(input.typeSlug)) return "Tipe sesi tidak dikenal.";
@@ -76,7 +85,7 @@ function validate(input: SessionInput): string | null {
   if (!Number.isInteger(input.price) || input.price < 0) return "Harga tidak valid.";
   if (!Number.isInteger(input.capacity) || input.capacity < 1) return "Kapasitas minimal 1.";
   if (!Number.isInteger(input.points) || input.points < 0) return "Slay Point tidak valid.";
-  if (input.description.length > 500) return "Deskripsi maksimal 500 karakter.";
+  if (input.description.length > SESSION_DESCRIPTION_MAX) return `Deskripsi maksimal ${SESSION_DESCRIPTION_MAX.toLocaleString("id-ID")} karakter.`;
   if (input.levels.some((l) => !LEVELS.includes(l))) return "Level tidak dikenal.";
   if (input.coverPath && !isCoverUrl(input.coverPath)) return "Foto cover tidak valid.";
   if (input.photos.coverPath && !isCoverUrl(input.photos.coverPath)) return "Foto thumbnail tidak valid.";
@@ -209,7 +218,7 @@ export async function saveSession(input: SessionInput, stay = false): Promise<Ac
   let id = input.id;
   if (id) {
     const { error } = await supabase.from("sessions").update(row).eq("id", id);
-    if (error) return { ok: false, error: `Gagal menyimpan: ${error.message}` };
+    if (error) return { ok: false, error: `Gagal menyimpan: ${dbMessage(error.message)}` };
   } else {
     let seriesId: string | null = null;
     if (input.repeatWeekly) {
@@ -236,7 +245,7 @@ export async function saveSession(input: SessionInput, stay = false): Promise<Ac
     });
     // Hasil INSERT tidak bisa di-.order() → ambil sesi paling awal di sini.
     const { data, error } = await supabase.from("sessions").insert(rows).select("id, starts_at");
-    if (error || !data?.length) return { ok: false, error: `Gagal membuat sesi: ${error?.message ?? "tidak ada data"}` };
+    if (error || !data?.length) return { ok: false, error: `Gagal membuat sesi: ${error ? dbMessage(error.message) : "tidak ada data"}` };
     id = data.reduce((a, b) => (a.starts_at <= b.starts_at ? a : b)).id as string;
   }
 

@@ -6,9 +6,16 @@ import { Navbar } from "@/components/layout/Navbar/Navbar";
 import { myBookingState } from "@/server/member/web-booking";
 import { getWebsiteSessionDetail } from "@/server/public/session-detail";
 
+/** Meta description (preview link WhatsApp/Google): satu baris, maks. 160 karakter. */
+function metaDescription(text: string | null): string | undefined {
+  const flat = text?.replace(/\s+/g, " ").trim();
+  if (!flat) return undefined;
+  return flat.length > 160 ? `${flat.slice(0, 159).trimEnd()}…` : flat;
+}
+
 export async function generateMetadata({ params }: PageProps<"/activity/sesi/[slug]">): Promise<Metadata> {
   const session = await getWebsiteSessionDetail((await params).slug);
-  return session ? { title: `${session.title} — SOSLAY`, description: session.description?.slice(0, 160) ?? undefined } : {};
+  return session ? { title: `${session.title} — SOSLAY`, description: metaDescription(session.description) } : {};
 }
 
 /**

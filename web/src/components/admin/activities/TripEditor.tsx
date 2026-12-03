@@ -23,6 +23,7 @@ import { CrewDrawer } from "./CrewDrawer";
 import { HostList } from "./HostList";
 import styles from "./SessionEditor.module.css";
 import trip from "./Trip.module.css";
+import { SESSION_DESCRIPTION_MAX } from "@/lib/session-limits";
 
 type ActivityForm = { key: string; id?: string; title: string; venueName: string; date: string; start: string; end: string; capacity: string; soldSingle: boolean; price: string; singleQuota: string; kuyUrl: string; meta?: string };
 type RundownForm = { key: string; day: string; time: string; title: string; location: string; activityKey: string | null };
@@ -299,7 +300,7 @@ export function TripEditor({ initial, venues, types, candidates, members, crew }
               </div>
               <span className={trip.hint}>{TYPES_HINT}</span>
             </fieldset>
-            <TextArea label="Deskripsi" value={description} onChange={setDescription} maxLength={500} />
+            <TextArea label="Deskripsi" value={description} onChange={setDescription} maxLength={SESSION_DESCRIPTION_MAX} rows={8} />
             <div className={styles.cols2}>
               <label className={styles.field}>
                 <span className={styles.label}>Kota / area</span>

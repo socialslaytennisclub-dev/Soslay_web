@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { formatRupiahPlain } from "@/lib/admin-labels";
 import { cx } from "@/lib/cx";
+import { SESSION_DESCRIPTION_MAX } from "@/lib/session-limits";
 import { dateFromFileName, kuyBookmarklet, matchVenue, readKuyEventHash, typeFromTitle, usualPrice, venueFromTitle, wibParts, type KuyEvent } from "@/lib/kuy-activity";
 import { importActivity, type ImportActivityInput } from "@/server/admin/actions/import-activity";
 import { previewKuyImport } from "@/server/admin/actions/play";
@@ -27,7 +28,7 @@ import styles from "./Play.module.css";
 type Fields = Omit<ImportActivityInput, "price" | "capacity"> & { price: string; capacity: string };
 
 const EMPTY: Fields = { title: "", typeSlug: "weekly-mabar", description: "", venueName: "", date: "", start: "", end: "", price: "", capacity: "", kuyUrl: "", status: "published" };
-const DESCRIPTION_MAX = 500;
+const DESCRIPTION_MAX = SESSION_DESCRIPTION_MAX;
 
 /** Isian dari data event Kuyy (menimpa tebakan dari file); kapasitas minimal jumlah peserta di file. */
 function eventFields(ev: KuyEvent, venues: string[], participants: number): Partial<Fields> {
@@ -175,10 +176,10 @@ export function ImportActivity({ types, venues }: { types: { slug: string; label
         </p>
       ) : (
         <FormCard title="Isi otomatis dari halaman Kuyy" subtitle="Pasang sekali di browser laptop, lalu jadwal, venue, harga & deskripsi terisi sendiri">
-          <ol className={editor.muted}>
+          <ol className={styles.steps}>
             <li>
-              Tarik tombol ini ke bookmarks bar browser (tidak terlihat? tekan Cmd+Shift+B):{" "}
-              <a ref={bookmarkRef} className={styles.pickButton} onClick={(e) => e.preventDefault()} draggable>
+              Tarik tombol ini ke bookmarks bar browser (tidak terlihat? tekan Cmd+Shift+B):
+              <a ref={bookmarkRef} className={cx(styles.pickButton, styles.stepButton)} onClick={(e) => e.preventDefault()} draggable>
                 <AdminIcon name="upload-simple" size={14} />
                 Kirim ke Slay Club
               </a>
