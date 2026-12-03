@@ -34,20 +34,22 @@ const DEMO_PEOPLE = ["Cindy", "Faris", "Viandra", "Andre", "Wulan", "Jessica", "
 const mapsSearch = (s: Session) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([s.venue.name, s.venue.address].filter(Boolean).join(", "))}`;
 
 export const getWebsiteSessionDetail = cache(async (slug: string): Promise<WebsiteSessionDetail | null> => {
+  // Deskripsi & peserta dimuat paralel dengan daftar sesi (satu putaran, bukan tiga berurutan).
+  const client = isSupabaseConfigured ? createSupabasePublicClient() : null;
+  const extra = client
+    ? Promise.all([
+        client.from("sessions").select("description, venues(maps_url)").eq("slug", slug).maybeSingle<{ description: string | null; venues: { maps_url: string | null } | null }>(),
+        // Fungsi publik (20261203050000) belum ada → error → kartu Participants tanpa nama.
+        client.rpc("public_session_people", { p_slug: slug }),
+      ])
+    : null;
   const session = (await getWebsiteSessions()).find((s) => s.slug === slug);
   if (!session) return null;
-  if (!isSupabaseConfigured) {
+  if (!extra) {
     const filled = session.capacity !== undefined && session.slotsLeft !== undefined ? session.capacity - session.slotsLeft : 0;
     return { ...session, description: DEMO_DESCRIPTION, mapsUrl: mapsSearch(session), people: DEMO_PEOPLE.slice(0, filled) };
   }
-  const client = createSupabasePublicClient();
-  const { data } = await client
-    .from("sessions")
-    .select("id, description, venues(maps_url)")
-    .eq("slug", slug)
-    .maybeSingle<{ id: string; description: string | null; venues: { maps_url: string | null } | null }>();
-  // Fungsi publik (20261203050000) belum ada → kartu Participants tanpa nama.
-  const { data: people, error } = data ? await client.rpc("public_session_people", { p_session: data.id }) : { data: null, error: null };
+  const [{ data }, { data: people, error }] = await extra;
   return {
     ...session,
     description: data?.description?.trim() || null,

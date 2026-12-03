@@ -3,7 +3,7 @@
 import { Lock, Minus, Play, Plus, ShieldCheck, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { stickToBottom } from "@/animations/pin";
+import { useStickToBottom } from "@/animations/pin";
 import { useDialog } from "@/hooks/useDialog";
 import { useScoreDraft } from "@/hooks/useScoreDraft";
 import { cx } from "@/lib/cx";
@@ -464,17 +464,7 @@ function RoundBar({
 }) {
   const barRef = useRef<HTMLDivElement>(null);
   // Bar menempel di bawah layar: CSS sticky tidak jalan di dalam ScrollSmoother (desktop) → versi JS.
-  useEffect(() => {
-    let stop: (() => void) | undefined;
-    const id = window.setTimeout(() => {
-      const el = barRef.current;
-      if (el?.parentElement) stop = stickToBottom(el, el.parentElement);
-    }, 0);
-    return () => {
-      window.clearTimeout(id);
-      stop?.();
-    };
-  }, []);
+  useStickToBottom(barRef);
   const status = plan.statusOf(round);
   const unscored = courts.filter((m) => m.scoreA === null).length;
   const stuck = isLive && unscored > 0;

@@ -8,6 +8,7 @@ import { ACTIVITY_PATHS } from "@/content/activity-paths";
 import { cx } from "@/lib/cx";
 import { CITY_TZ_LABEL, formatJamRange, formatTanggal } from "@/lib/format";
 import { blurProps } from "@/lib/image";
+import { initials } from "@/lib/text";
 import type { WebBookingStage } from "@/server/member/web-booking";
 import type { WebsiteSessionDetail } from "@/server/public/session-detail";
 import { JoinBar } from "./JoinBar";
@@ -20,6 +21,17 @@ function slotsText(left: number | undefined, capacity: number | undefined) {
   if (left === undefined) return capacity ? `${capacity} players` : null;
   if (left <= 0) return "Fully booked";
   return `${left} slot${left === 1 ? "" : "s"} remaining${capacity ? ` of ${capacity}` : ""}`;
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** Kalimat di kartu Participants: nama depan (maks. 3) + sisanya; null = jumlah tidak diketahui. */
+function participantsText(named: string[], total: number | undefined): string | null {
+  if (total === undefined) return null;
+  if (!total) return "No one has joined yet — be the first to grab a slot.";
+  const rest = total - named.length;
+  const who = named.length ? `Play with ${named.join(", ")}${rest > 0 ? ` and ${plural(rest, "other")}` : ""}` : `${plural(total, "player")} joined`;
+  return `${who}. Partners are announced at check-in.`;
 }
 
 /** Deskripsi dari admin / Kuyy: teks biasa, link http(s) dibuat bisa diklik. */
@@ -83,13 +95,11 @@ export function ActivityDetail({ session, booking, now }: { session: WebsiteSess
     session.capacity !== undefined && session.slotsLeft !== undefined ? Math.max(session.capacity - session.slotsLeft, people.length) : people.length || undefined;
   const faces = people.slice(0, 7);
   const moreFaces = (filled ?? 0) - faces.length;
-  const named = people.slice(0, 3);
-  const rest = (filled ?? 0) - named.length;
-  const initials = (name: string) => Array.from(name).slice(0, 2).join("").toUpperCase();
+  const sentence = participantsText(people.slice(0, 3), filled);
 
   return (
     // Pembungkus = batas bar Join: menempel di bawah layar sampai akhir konten, tidak menimpa footer.
-    <div className={styles.shell}>
+    <div>
       <Container className={styles.page}>
         <nav className={styles.crumbs} aria-label="Breadcrumb">
           <Link href="/activity">Activity</Link> / <Link href={`/activity/${typePath}`}>{activityTypeLabel(session.type)}</Link>
@@ -143,15 +153,7 @@ export function ActivityDetail({ session, booking, now }: { session: WebsiteSess
                   {moreFaces > 0 && <li className={cx(styles.face, styles.faceMore)}>+{moreFaces}</li>}
                 </ul>
               )}
-              {filled !== undefined && (
-                <p className={styles.muted}>
-                  {named.length > 0
-                    ? `Play with ${named.join(", ")}${rest > 0 ? ` and ${rest} other${rest === 1 ? "" : "s"}` : ""}. Partners are announced at check-in.`
-                    : filled > 0
-                      ? `${filled} player${filled === 1 ? " has" : "s have"} joined. Partners are announced at check-in.`
-                      : "No one has joined yet — be the first to grab a slot."}
-                </p>
-              )}
+              {sentence && <p className={styles.muted}>{sentence}</p>}
             </section>
 
             {session.description && (

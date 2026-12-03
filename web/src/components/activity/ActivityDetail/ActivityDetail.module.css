@@ -3,10 +3,6 @@
   padding-bottom: var(--space-64);
 }
 
-.shell {
-  position: relative;
-}
-
 .crumbs {
   margin-bottom: var(--space-16);
   font-family: var(--font-ui);

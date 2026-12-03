@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useTransition } from "react";
-import { stickToBottom } from "@/animations/pin";
+import { useRef, useState, useTransition } from "react";
+import { useStickToBottom } from "@/animations/pin";
 import { Button } from "@/components/ui";
 import { joinSession } from "@/server/member/web-booking-actions";
 import type { WebBookingStage } from "@/server/member/web-booking";
@@ -24,19 +24,10 @@ export function JoinBar({ slug, price, slotsLeft, started, booking }: Props) {
   const [error, setError] = useState<string>();
   const [pending, start] = useTransition();
   const full = slotsLeft !== undefined && slotsLeft <= 0;
+  const canJoin = !booking && !started && !full;
   const barRef = useRef<HTMLDivElement>(null);
   // Menempel di bawah layar, tapi berhenti di akhir konten halaman (di atas footer).
-  useEffect(() => {
-    let stop: (() => void) | undefined;
-    const id = window.setTimeout(() => {
-      const el = barRef.current;
-      if (el?.parentElement) stop = stickToBottom(el, el.parentElement);
-    }, 0);
-    return () => {
-      window.clearTimeout(id);
-      stop?.();
-    };
-  }, []);
+  useStickToBottom(barRef);
 
   const join = () => {
     setError(undefined);
@@ -47,33 +38,16 @@ export function JoinBar({ slug, price, slotsLeft, started, booking }: Props) {
     });
   };
 
-  let action;
+  let action: { label: string; href?: string; onClick?: () => void; disabled?: boolean };
   if (booking) {
     const unpaid = booking.viaWeb && (booking.stage === "awaiting_payment" || booking.stage === "reupload");
-    action = (
-      <Button href={unpaid ? `/akun/aktivitas/${slug}/bayar` : `/akun/aktivitas/${slug}`} variant="arrow" size="sm">
-        {unpaid ? "Complete payment" : booking.stage === "awaiting_verification" ? "Payment in review" : "You're in — view ticket"}
-      </Button>
-    );
-  } else if (started) {
-    action = (
-      <Button variant="arrow" size="sm" disabled>
-        Booking closed
-      </Button>
-    );
-  } else if (full) {
-    action = (
-      <Button variant="arrow" size="sm" disabled>
-        Fully booked
-      </Button>
-    );
-  } else {
-    action = (
-      <Button variant="arrow" size="sm" onClick={join} disabled={pending}>
-        {pending ? "Booking…" : "Join activity"}
-      </Button>
-    );
-  }
+    action = {
+      href: unpaid ? `/akun/aktivitas/${slug}/bayar` : `/akun/aktivitas/${slug}`,
+      label: unpaid ? "Complete payment" : booking.stage === "awaiting_verification" ? "Payment in review" : "You're in — view ticket",
+    };
+  } else if (started) action = { label: "Booking closed", disabled: true };
+  else if (full) action = { label: "Fully booked", disabled: true };
+  else action = { label: pending ? "Booking…" : "Join activity", onClick: join, disabled: pending };
 
   return (
     <div ref={barRef} className={styles.bar}>
@@ -83,12 +57,20 @@ export function JoinBar({ slug, price, slotsLeft, started, booking }: Props) {
           {price > 0 && <strong>Rp{rupiah.format(price)}</strong>}
         </p>
         <div className={styles.barAction}>
-          {!booking && !started && !full && (
+          {canJoin && (
             <p className={styles.barHint}>
               1 slot per member · <Link href="/akun/aktivitas">My activities</Link>
             </p>
           )}
-          {action}
+          {action.href ? (
+            <Button href={action.href} variant="arrow" size="sm">
+              {action.label}
+            </Button>
+          ) : (
+            <Button variant="arrow" size="sm" onClick={action.onClick} disabled={action.disabled}>
+              {action.label}
+            </Button>
+          )}
           {error && (
             <p className={styles.barError} role="alert">
               {error}

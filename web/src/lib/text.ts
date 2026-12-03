@@ -1,8 +1,9 @@
 /** "Anitya Ayu Silfia" → "AA", "@vikayusti" → "VI". */
 export function initials(name: string): string {
   const words = name.replace(/^@/, "").trim().split(/\s+/);
-  if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase();
-  return words[0].slice(0, 2).toUpperCase();
+  // Array.from: per karakter, bukan per UTF-16 (nama diawali emoji tidak terpotong setengah).
+  if (words.length > 1) return (Array.from(words[0])[0] + Array.from(words[1])[0]).toUpperCase();
+  return Array.from(words[0]).slice(0, 2).join("").toUpperCase();
 }
 
 /** "@user" dari isian bebas ("user", "@user", "instagram.com/user"). */
