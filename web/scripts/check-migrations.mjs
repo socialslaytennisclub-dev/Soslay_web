@@ -3095,5 +3095,16 @@ console.log(`✓ uji perilaku: member_code ${code}, poin & tier otomatis, protek
   await as(null);
   const proofs = (await db.query(`select status from booking_payment_proofs where booking_id = $1`, [revived])).rows.map((r) => r.status);
   console.assert(revived === bookingA && proofs.join() === "replaced", `booking dihidupkan lagi membawa bukti lama ${JSON.stringify(proofs)}`);
+  // Kartu Participants publik: nama depan saja, ikut aturan kuota (booking lewat batas → tidak tampil).
+  await db.exec(`set role anon`);
+  const people = (await db.query(`select first_name from public_session_people($1)`, [s])).rows.map((r) => r.first_name);
+  await db.exec(`reset role`);
+  // wb-a dihidupkan lagi setelah wb-b booking → urutan daftar: wb-b dulu.
+  console.assert(people.join() === "wb-b,wb-a", `public_session_people ${JSON.stringify(people)}`);
+  await db.query(`update sessions set book_via_kuy = true where id = $1`, [s]);
+  console.assert((await db.query(`select * from public_session_people($1)`, [s])).rows.length === 0, "peserta sesi Kuyy tampil publik");
+  await db.query(`update sessions set book_via_kuy = false where id = $1`, [s]);
+  await db.query(`update sessions set visibility = 'members' where id = $1`, [s]);
+  console.assert((await db.query(`select * from public_session_people($1)`, [s])).rows.length === 0, "peserta sesi khusus member tampil publik");
   console.log("✓ booking web: lewat batas bayar tidak dihitung kuota, belum lunas tidak bisa check-in mandiri, booking ulang mulai bersih");
 }
