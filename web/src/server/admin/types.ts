@@ -299,6 +299,8 @@ export type SessionDetail = SessionRow & {
   bookViaKuy: boolean;
   /** Booking langsung di website: status transfer & bukti menunggu verifikasi (kartu "Pembayaran booking website"). */
   webPayments: import("./web-payments").WebPaymentRow[];
+  /** Booking website belum lunas (data live) — kartu pembayaran tetap tampil walau toggle "Booking via Kuyy" nyala lagi. */
+  webPaymentsOpen: number;
   showOnHomepage: boolean;
   recommendedLevels: TennisLevel[];
   repeatWeekly: boolean;

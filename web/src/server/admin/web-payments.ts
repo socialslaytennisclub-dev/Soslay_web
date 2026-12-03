@@ -56,6 +56,8 @@ export async function loadWebPayments(sessionId: string, members: Map<string, Da
     )
     .eq("session_id", sessionId)
     .eq("source", "website")
+    // Hanya alur bayar transfer website (kode unik / batas bayar) — bukan booking lama berkolom default.
+    .or("pay_deadline.not.is.null,unique_code.gt.0")
     .neq("status", "cancelled")
     .order("created_at")
     .returns<Row[]>();

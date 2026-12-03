@@ -3057,3 +3057,43 @@ console.log(`✓ uji perilaku: member_code ${code}, poin & tier otomatis, protek
   console.assert(/permission denied/i.test(denied ?? ""), `member_spend_items terbuka untuk authenticated: ${denied}`);
   console.log("✓ Total spent: activity tidak dobel (Kuyy vs booking), belum bayar/batal tidak dihitung, trip voided tidak, Kasir Shop melihat angka utuh, tanpa izin Members kosong");
 }
+
+// Booking activity di website (20261203020000): booking lewat batas bayar tidak dihitung kuota, booking
+// belum lunas tidak bisa check-in mandiri, booking yang dihidupkan lagi tidak membawa bukti lama yang ditolak.
+{
+  const mk = async (name) => {
+    const { id } = await one(`insert into auth.users default values returning id`);
+    await db.query(`insert into profiles (id, full_name, email) values ($1, $2, $3)`, [id, name, `${name}@example.com`]);
+    return id;
+  };
+  const venueId = (await one(`select id from venues limit 1`)).id;
+  const { id: s } = await one(
+    `insert into sessions (slug, title, type_slug, venue_id, starts_at, ends_at, capacity, status, price, book_via_kuy)
+     values ('web-booking', 'Booking Web', 'weekly-mabar', $1, now() + interval '10 minutes', now() + interval '2 hours', 2, 'published', 150000, false) returning id`,
+    [venueId],
+  );
+  const [wa, wb] = [await mk("wb-a"), await mk("wb-b")];
+  await as(wa);
+  const bookingA = (await one(`select book_session_web($1) id`, [s])).id;
+  const selfErr = await db.query(`select member_self_check_in($1)`, [s]).then(() => null, (e) => e.message);
+  console.assert(/belum diverifikasi/.test(selfErr ?? ""), `booking web belum lunas bisa check-in mandiri (${selfErr})`);
+  await as(null);
+  const fill = async () => Number((await one(`select coalesce((select filled from session_fill_base(array[$1::uuid])), 0) n`, [s])).n);
+  console.assert((await fill()) === 1, "booking web menunggu bayar tidak menempati slot");
+  await db.query(`update bookings set pay_deadline = now() - interval '1 minute' where id = $1`, [bookingA]);
+  console.assert((await fill()) === 0, "booking web lewat batas bayar masih menempati slot");
+  await db.query(
+    `insert into booking_payment_proofs (booking_id, file_path, file_name, sender_name, sender_bank, amount, transfer_date, status, reject_reason)
+     values ($1, 'x/y.jpg', 'y.jpg', 'A', 'BCA', 150000, current_date, 'rejected', 'Nominal tidak sesuai')`,
+    [bookingA],
+  );
+  await as(wb);
+  await db.query(`select book_session_web($1)`, [s]);
+  console.assert((await one(`select status from bookings where id = $1`, [bookingA])).status === "cancelled", "booking lewat batas tidak dibatalkan");
+  await as(wa);
+  const revived = (await one(`select book_session_web($1) id`, [s])).id;
+  await as(null);
+  const proofs = (await db.query(`select status from booking_payment_proofs where booking_id = $1`, [revived])).rows.map((r) => r.status);
+  console.assert(revived === bookingA && proofs.join() === "replaced", `booking dihidupkan lagi membawa bukti lama ${JSON.stringify(proofs)}`);
+  console.log("✓ booking web: lewat batas bayar tidak dihitung kuota, belum lunas tidak bisa check-in mandiri, booking ulang mulai bersih");
+}

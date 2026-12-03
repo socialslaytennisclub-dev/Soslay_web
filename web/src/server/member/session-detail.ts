@@ -273,10 +273,14 @@ export const getMySessionDetail = cache(async (slug: string): Promise<MemberSess
 
   // Akses: punya booking aktif (peserta) atau ditunjuk sebagai host sesi ini.
   const [{ data: booking }, { data: assigned }] = await Promise.all([
-    supabase.from("bookings").select("id, status, payment_status, source, amount, created_at, checked_in_at").eq("session_id", session.id).eq("member_id", user.id).neq("status", "cancelled").maybeSingle(),
+    // "*": pay_deadline / unique_code (migrasi 20261203020000) ikut bila sudah ada, tanpa gagal bila belum.
+    supabase.from("bookings").select("*").eq("session_id", session.id).eq("member_id", user.id).neq("status", "cancelled").maybeSingle(),
     supabase.rpc("is_assigned_host", { p_session: session.id }),
   ]);
   if (!booking && assigned !== true) return null;
+  // Booking lewat alur bayar transfer di website (book_session_web: kode unik / batas bayar). Booking lama
+  // berkolom default (source 'website', payment 'pending') bukan alur ini — tetap tampil seperti biasa.
+  const viaWeb = !!booking && booking.source === "website" && (booking.pay_deadline != null || Number(booking.unique_code) > 0);
 
   // Review & Slay Point sesi hanya dipakai setelah sesi selesai (tab Hasil / Review) — sebelum itu
   // tidak di-query, karena halaman live dimuat ulang setiap host menyimpan skor / check-in.
@@ -366,10 +370,10 @@ export const getMySessionDetail = cache(async (slug: string): Promise<MemberSess
     },
     capacity: session.capacity,
     levels: (session.recommended_levels ?? []).map((l) => LEVEL_LABEL[l]),
-    // Booking website yang belum lunas: tanpa e-ticket / QR / check-in mandiri sampai pembayaran diverifikasi
-    // (Info Pendaftaran menampilkan tombol bayar).
+    // Booking website yang menunggu transfer: tanpa e-ticket / QR / check-in mandiri sampai pembayaran
+    // diverifikasi (Info Pendaftaran menampilkan tombol bayar).
     ticket:
-      booking && qr && !(booking.source === "website" && booking.payment_status !== "paid")
+      booking && qr && !(viaWeb && booking.payment_status !== "paid")
         ? {
             code: bookingCode(booking.id as string, start.date),
             qrSvg: qr,
@@ -386,8 +390,8 @@ export const getMySessionDetail = cache(async (slug: string): Promise<MemberSess
           amount: mine?.amount || (booking.amount as number) || 0,
           orderId: mine?.kuy_reg_no && !mine.kuy_reg_no.startsWith("ROW") && !mine.kuy_reg_no.startsWith("ADM") ? mine.kuy_reg_no : null,
           registeredAt: booking.created_at as string,
-          kuyUrl: booking.source === "website" ? null : session.kuy_booking_url,
-          viaWeb: booking.source === "website",
+          kuyUrl: viaWeb ? null : session.kuy_booking_url,
+          viaWeb,
         }
       : null,
     people,

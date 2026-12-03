@@ -222,6 +222,7 @@ export async function getSession(id: string): Promise<SessionDetail | null> {
     membersOnly: s.membersOnly,
     bookViaKuy: s.bookViaKuy ?? true,
     webPayments,
+    webPaymentsOpen: d.live ? webPayments.filter((r) => r.stage !== "paid").length : 0,
     showOnHomepage: s.showOnHomepage,
     recommendedLevels: s.recommendedLevels,
     repeatWeekly: s.repeatWeekly,
@@ -272,6 +273,7 @@ export async function getSessionDraft(fromId?: string): Promise<SessionDetail> {
       // Duplikat selalu mulai dari default "Booking via Kuyy" aktif; admin mematikannya sendiri bila perlu.
       bookViaKuy: true,
       webPayments: [],
+      webPaymentsOpen: 0,
       startsAt: shift(source.startsAt),
       endsAt: shift(source.endsAt),
       status: "draft",
@@ -333,6 +335,7 @@ export async function getSessionDraft(fromId?: string): Promise<SessionDetail> {
     membersOnly: false,
     bookViaKuy: true,
     webPayments: [],
+    webPaymentsOpen: 0,
     showOnHomepage: false,
     recommendedLevels: [],
     repeatWeekly: false,

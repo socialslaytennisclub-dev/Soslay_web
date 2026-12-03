@@ -125,14 +125,17 @@ export async function myBookingState(slug: string): Promise<{ loggedIn: boolean;
   if (!isSupabaseConfigured) return { loggedIn: false, booking: null };
   const { supabase, user } = await getMemberSession();
   if (!user) return { loggedIn: false, booking: null };
+  // Booking lewat batas bayar → batal dulu, supaya tombol kembali "Join" (bukan "Complete payment").
+  await supabase.rpc("expire_web_bookings");
   const { data } = await supabase
     .from("bookings")
-    .select("status, payment_status, source, sessions!inner(slug), booking_payment_proofs(status)")
+    .select("status, payment_status, source, pay_deadline, unique_code, sessions!inner(slug), booking_payment_proofs(status)")
     .eq("member_id", user.id)
     .eq("sessions.slug", slug)
     .neq("status", "cancelled")
-    .maybeSingle<{ status: string; payment_status: string; source: string; booking_payment_proofs: { status: ProofView["status"] }[] }>();
+    .maybeSingle<{ status: string; payment_status: string; source: string; pay_deadline: string | null; unique_code: number; booking_payment_proofs: { status: ProofView["status"] }[] }>();
   if (!data) return { loggedIn: true, booking: null };
   const proofs = (data.booking_payment_proofs ?? []).map((p) => ({ status: p.status }) as ProofView);
-  return { loggedIn: true, booking: { stage: webBookingStage(data, proofs), viaWeb: data.source === "website" } };
+  const viaWeb = data.source === "website" && (data.pay_deadline !== null || data.unique_code > 0);
+  return { loggedIn: true, booking: { stage: webBookingStage(data, proofs), viaWeb } };
 }

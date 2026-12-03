@@ -110,7 +110,9 @@ begin
   v_amount := s.price + v_code;
 
   if v_exists then
-    -- Pernah batal (mis. lewat batas bayar) → dihidupkan lagi sebagai booking web baru.
+    -- Pernah batal (mis. lewat batas bayar) → dihidupkan lagi sebagai booking web baru. Bukti dari booking
+    -- lama yang ditolak diarsipkan ('replaced'), supaya booking baru mulai dari "menunggu transfer".
+    update booking_payment_proofs set status = 'replaced' where booking_id = b.id and status in ('pending', 'rejected');
     update bookings set status = 'registered', source = 'website',
       payment_status = (case when v_paid then 'paid' else 'pending' end)::payment_status,
       amount = v_amount, unique_code = v_code, proof_rejections = 0, guests = 0, waitlist_rank = null,
@@ -188,3 +190,64 @@ begin
 end $$;
 revoke all on function review_booking_proof(uuid, boolean, text, text) from public, anon;
 grant execute on function review_booking_proof(uuid, boolean, text, text) to authenticated;
+
+-- Kuota terisi (Sisa slot di website, "Fully booked", cek kapasitas book_session_web): booking web yang
+-- sudah lewat batas bayar tanpa bukti menunggu verifikasi tidak dihitung lagi, walau expire_web_bookings()
+-- belum sempat membatalkannya (dipanggil saat halaman bayar / admin dibuka — tidak ada cron).
+create or replace function session_fill_base(p_sessions uuid[], p_exclude_member uuid default null)
+returns table (session_id uuid, filled integer, trip_filled integer)
+language sql stable set search_path = public as $$
+  select x.session_id, count(*)::integer, count(*) filter (where x.from_trip)::integer
+  from (
+    -- from_trip: pembeli paket Tennis Escape (kapasitas "x paket + y satuan").
+    select p.session_id, p.member_id, p.source = 'trip' as from_trip from session_participants p
+    union all
+    select b.session_id, b.member_id, false from bookings b
+    where b.status not in ('cancelled', 'waitlisted')
+      and not exists (select 1 from session_participants p where p.session_id = b.session_id and p.member_id = b.member_id)
+      and not (b.source = 'website' and b.status = 'registered' and b.payment_status = 'pending'
+               and b.pay_deadline is not null and b.pay_deadline < now()
+               and not exists (select 1 from booking_payment_proofs q where q.booking_id = b.id and q.status = 'pending'))
+  ) x
+  where x.session_id = any (p_sessions)
+    and (p_exclude_member is null or x.member_id is distinct from p_exclude_member)
+  group by x.session_id;
+$$;
+revoke execute on function session_fill_base(uuid[], uuid) from public, anon, authenticated;
+
+-- Check-in mandiri: booking web yang menunggu transfer ditolak (e-ticket/QR baru tampil setelah pembayaran
+-- diverifikasi). Panitia / host tetap bisa check-in manual (mis. bayar di lokasi). Booking lama berkolom
+-- default (source 'website', payment 'pending', tanpa pay_deadline) tidak terpengaruh.
+create or replace function member_self_check_in(p_session uuid)
+returns timestamptz language plpgsql security definer set search_path = public as $$
+declare
+  v_uid uuid := auth.uid();
+  v_s sessions%rowtype;
+  v_at timestamptz;
+begin
+  if v_uid is null then raise exception 'Masuk dulu untuk check-in'; end if;
+  select * into v_s from sessions where id = p_session;
+  if not found or v_s.status in ('draft', 'cancelled') then raise exception 'Sesi tidak ditemukan'; end if;
+  if v_s.ended_at is not null or v_s.status = 'completed' or now() > session_closes_at(v_s.ends_at) then raise exception 'Sesi sudah selesai'; end if;
+  -- Dibuka 30 menit sebelum jadwal — atau sejak sesi di-live-kan lebih awal oleh admin.
+  if now() < least(v_s.starts_at - interval '30 minutes', coalesce(v_s.live_started_at, 'infinity')) then
+    raise exception 'Check-in dibuka 30 menit sebelum sesi';
+  end if;
+  if exists (select 1 from bookings where session_id = p_session and member_id = v_uid and status = 'cancelled') and not is_session_crew(p_session, v_uid) then
+    raise exception 'Booking kamu untuk sesi ini sudah dibatalkan — minta panitia untuk check-in';
+  end if;
+  if exists (select 1 from bookings where session_id = p_session and member_id = v_uid and source = 'website'
+               and status <> 'cancelled' and payment_status <> 'paid' and pay_deadline is not null)
+     and not is_session_crew(p_session, v_uid) then
+    raise exception 'Pembayaran booking kamu belum diverifikasi — selesaikan pembayaran atau minta panitia untuk check-in';
+  end if;
+
+  -- Baris peserta milik member (booking website tanpa baris peserta dibuatkan); bukan peserta → ditolak.
+  perform session_participant_for(p_session, v_uid);
+  update session_participants
+  set checked_in_at = now(), checked_in_by = v_uid
+  where session_id = p_session and member_id = v_uid and checked_in_at is null;
+
+  select min(checked_in_at) into v_at from session_participants where session_id = p_session and member_id = v_uid;
+  return v_at;
+end $$;

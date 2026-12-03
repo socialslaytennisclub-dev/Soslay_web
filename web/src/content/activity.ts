@@ -34,7 +34,7 @@ export type Session = {
   image: string;
   imagePosition?: string;
   bookingUrl: string;
-  /** Toggle admin "Booking via Kuyy" — false = dibooking langsung di website; tanpa nilai = true. Baca lewat sessionBookingHref. */
+  /** Toggle admin "Booking via Kuyy" — false = dibooking langsung di website; tanpa nilai = true. Baca lewat sessionBooking. */
   bookViaKuy?: boolean;
   /** Kandidat untuk hero "Aktivitas mendatang". */
   featured?: boolean;

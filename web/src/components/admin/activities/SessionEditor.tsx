@@ -776,8 +776,9 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
             )}
           </FormCard>
 
-          {/* Booking web aktif (tersimpan atau baru dimatikan di form) → status transfer & verifikasi bukti. */}
-          {mode === "edit" && (!bookViaKuy || !session.bookViaKuy) && <WebPayments sessionId={session.id} rows={session.webPayments} />}
+          {/* Booking web aktif (tersimpan atau baru dimatikan di form), atau masih ada booking web belum lunas
+              setelah toggle dinyalakan lagi → status transfer & verifikasi bukti. */}
+          {mode === "edit" && (!bookViaKuy || !session.bookViaKuy || session.webPaymentsOpen > 0) && <WebPayments sessionId={session.id} rows={session.webPayments} />}
 
           {mode === "edit" && (
             <FormCard
