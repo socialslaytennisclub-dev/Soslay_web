@@ -3106,6 +3106,12 @@ console.log(`✓ uji perilaku: member_code ${code}, poin & tier otomatis, protek
   await db.query(`update sessions set book_via_kuy = false where id = $1`, [s]);
   await db.query(`update sessions set visibility = 'members' where id = $1`, [s]);
   console.assert((await db.query(`select * from public_session_people('web-booking')`)).rows.length === 0, "peserta sesi khusus member tampil publik");
+  // Visibilitas "Member" (20261203080000): member yang login melihat peserta & sisa slot, pengunjung tidak.
+  console.assert(!(await one(`select 1 x from public_session_slots() where session_id = $1`, [s])), "slot sesi khusus member tampil publik");
+  await as(wa);
+  console.assert((await db.query(`select * from public_session_people('web-booking')`)).rows.length === 2, "peserta sesi khusus member tidak terbaca member yang login");
+  console.assert(await one(`select 1 x from public_session_slots() where session_id = $1`, [s]), "slot sesi khusus member tidak terbaca member yang login");
+  await as(null);
   // Deskripsi maks. 5.000 karakter (20261203060000).
   await db.query(`update sessions set description = repeat('x', 5000) where id = $1`, [s]);
   const tooLong = await db.query(`update sessions set description = repeat('x', 5001) where id = $1`, [s]).then(() => false, () => true);

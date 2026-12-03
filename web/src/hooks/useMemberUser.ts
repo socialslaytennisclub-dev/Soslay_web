@@ -14,7 +14,7 @@ export type MemberUser = { name: string; photo?: string | null; email?: string }
  * halaman, dan perebutan kunci itu membuat Chrome 156 crash (proses browser). Navbar hanya
  * butuh nama untuk ditampilkan — keamanan data tetap di server (proxy + RLS).
  */
-function readCookieValue(): string {
+export function readCookieValue(): string {
   const base = `sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`;
   const jar = new Map(
     document.cookie

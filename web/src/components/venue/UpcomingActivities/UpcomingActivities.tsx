@@ -1,3 +1,5 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
 import { Button, Container } from "@/components/ui";
@@ -5,6 +7,8 @@ import { activityTypeLabel, levelLabel, sessionBooking, sessionStart, sessionTim
 import { venuePage } from "@/content/venues";
 import { formatJamRange, formatTanggal } from "@/lib/format";
 import { blurProps } from "@/lib/image";
+import { upcomingSessions } from "@/lib/sessions";
+import { useMemberSessions } from "@/components/activity/SessionsSection/MemberSessions";
 import { SplitHeading } from "../SplitHeading/SplitHeading";
 import styles from "./UpcomingActivities.module.css";
 
@@ -83,8 +87,15 @@ function UpcomingCard({ session }: { session: Session }) {
   );
 }
 
-/** Figma Website v2 375:3700 — 3 sesi berikutnya di venue ini. */
-export function UpcomingActivities({ venueName, sessions }: { venueName: string; sessions: Session[] }) {
+/**
+ * Figma Website v2 375:3700 — 3 sesi berikutnya di venue ini. Member yang login juga melihat activity
+ * berlabel "Member" di venue ini (dimuat di browser; halaman venue tetap statis).
+ */
+export function UpcomingActivities({ venueName, sessions: publicSessions }: { venueName: string; sessions: Session[] }) {
+  const memberSessions = useMemberSessions().filter((s) => s.venue.name === venueName);
+  const sessions = memberSessions.length
+    ? upcomingSessions([...publicSessions, ...memberSessions], new Date()).slice(0, upcoming.limit)
+    : publicSessions;
   return (
     <section className={styles.section} aria-labelledby="upcoming-title">
       <Container className={styles.inner}>
