@@ -247,14 +247,20 @@ export async function saveVenue(input: VenueForm): Promise<ActionResult> {
     show_on_homepage: input.homepage,
   };
 
-  let slug = input.slug;
-  if (input.id) {
-    const { error } = await supabase.from("venues").update(row).eq("id", input.id);
-    if (error) return fail(`Gagal menyimpan: ${error.message}`);
-  } else {
-    slug = slugify(input.name);
-    const { error } = await supabase.from("venues").insert({ ...row, slug, sort_order: 50 });
-    if (error) return fail(error.code === "23505" ? "Sudah ada venue dengan nama ini." : `Gagal membuat venue: ${error.message}`);
+  const slug = input.id ? input.slug : slugify(input.name);
+  const write = (values: Partial<typeof row>) =>
+    input.id ? supabase.from("venues").update(values).eq("id", input.id) : supabase.from("venues").insert({ ...values, slug, sort_order: 50 });
+  let { error } = await write(row);
+  // Kolom sport belum ada (migrasi 20261203070000_venue_sport.sql belum dijalankan): venue tennis tetap tersimpan.
+  if (error && /\bsport\b/.test(error.message) && (error.code === "PGRST204" || error.code === "42703")) {
+    if (input.sport !== "tennis") return fail("Tipe olahraga Padel belum bisa disimpan — jalankan migrasi 20261203070000_venue_sport.sql di Supabase dulu.");
+    const withoutSport: Partial<typeof row> = { ...row };
+    delete withoutSport.sport;
+    ({ error } = await write(withoutSport));
+  }
+  if (error) {
+    if (input.id) return fail(`Gagal menyimpan: ${error.message}`);
+    return fail(error.code === "23505" ? "Sudah ada venue dengan nama ini." : `Gagal membuat venue: ${error.message}`);
   }
   await audit(auth.userId, `${input.id ? "mengubah" : "menambah"} venue ${row.name}`, "venue", slug);
   refreshVenues(slug);

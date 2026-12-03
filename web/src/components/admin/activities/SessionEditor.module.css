@@ -189,6 +189,13 @@
   gap: var(--space-16);
 }
 
+/* Beberapa grup chip sejajar (Tipe olahraga + Tipe court di editor venue); turun baris bila tidak muat. */
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-16) var(--space-32);
+}
+
 /* ── Pilihan tunggal (tipe sesi, visibilitas) ── */
 .segmentWrap {
   display: flex;

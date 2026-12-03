@@ -182,7 +182,7 @@ export function VenueEditor({ initial, imageOptions, initialNotice }: { initial:
               </label>
             </div>
             {/* Tipe olahraga di sebelah tipe court; turun ke baris berikutnya bila tidak muat. */}
-            <div style={{ display: "flex", flexWrap: "wrap", columnGap: "var(--space-32)", rowGap: "var(--space-16)" }}>
+            <div className={styles.chipRow}>
               <SingleChips label="Tipe olahraga *" options={VENUE_SPORTS} value={v.sport} onChange={(x) => set("sport", x)} />
               <SingleChips label="Tipe court *" options={typeOptions} value={v.type as (typeof VENUE_TYPES)[number]} onChange={(t) => set("type", t)} />
             </div>

@@ -94,6 +94,11 @@ export function VenueGrid({ initial, monthLabel }: { initial: AdminVenue[]; mont
       </div>
 
 
+      {shown.length === 0 && (
+        <p className={styles.empty}>
+          {sport === "all" ? "Belum ada venue di kota ini." : `Belum ada venue ${sportLabel(sport)}${city === "all" ? "" : ` di ${city}`}.`}
+        </p>
+      )}
       <ul className={styles.venueGrid}>
         {shown.map((v) => (
           <li key={v.slug} className={styles.venueCard}>
