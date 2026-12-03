@@ -49,9 +49,12 @@ export const getWebsiteSessionDetail = cache(async (slug: string): Promise<Websi
   let extra = client ? loadExtra(client, slug) : null;
   let session = (await getWebsiteSessions()).find((s) => s.slug === slug);
   if (!session && client) {
-    // Visibilitas "Member": hanya untuk member yang login — dibaca dengan sesi login (tanpa login → 404).
-    session = (await getMemberOnlySessions()).find((s) => s.slug === slug);
-    if (session) extra = loadExtra((await getMemberSession()).supabase, slug);
+    // Visibilitas "Member": hanya untuk member yang login — satu sesi dibaca dengan sesi login (tanpa login → 404).
+    const { supabase, user } = await getMemberSession();
+    if (user) {
+      extra = loadExtra(supabase, slug);
+      [session] = await getMemberOnlySessions(slug);
+    }
   }
   if (!session) return null;
   if (!extra) {

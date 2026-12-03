@@ -2,12 +2,12 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { ActivityTypeSlug, Session } from "@/content/activity";
+import { readCookieValue } from "@/hooks/useMemberUser";
 import { filterByType, newestFirst } from "@/lib/sessions";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { upcomingMemberSessions } from "@/server/public/member-sessions-action";
 import { SessionGrid } from "../SessionGrid/SessionGrid";
 
-/** Cookie sesi member Supabase (sb-<project>-auth-token, bukan cookie admin) — tanpa cookie tidak perlu bertanya ke server. */
-const hasMemberCookie = () => /(?:^|;\s*)sb-(?!soslay-admin-)[^=]*-auth-token/.test(document.cookie);
 
 /**
  * Activity mendatang dengan visibilitas "Member" — hanya untuk member yang login. Dimuat di browser
@@ -16,7 +16,8 @@ const hasMemberCookie = () => /(?:^|;\s*)sb-(?!soslay-admin-)[^=]*-auth-token/.t
 export function useMemberSessions(): Session[] {
   const [sessions, setSessions] = useState<Session[]>([]);
   useEffect(() => {
-    if (!hasMemberCookie()) return;
+    // Tanpa cookie sesi member (sama dengan navbar) tidak perlu bertanya ke server.
+    if (!isSupabaseConfigured || !readCookieValue()) return;
     let live = true;
     upcomingMemberSessions()
       .then((list) => live && setSessions(list))

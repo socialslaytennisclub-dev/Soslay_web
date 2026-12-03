@@ -1,5 +1,6 @@
 import "server-only";
 import { cache } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { isActivityType, sessions as contentSessions, type Session, type TennisLevel } from "@/content/activity";
 import { shiftDemoDates } from "@/lib/demo-dates";
 import { CITY_TIMEZONE, cityOf, type City } from "@/lib/format";
@@ -62,55 +63,52 @@ const demoSessions = () => shiftDemoDates(contentSessions);
 const SESSION_COLUMNS =
   "id, slug, title, type_slug, created_at, starts_at, ends_at, cover_path, kuy_booking_url, book_via_kuy, is_featured, show_on_homepage, visible_until, price, capacity, recommended_levels, venues(name, slug, is_active, city, address, cover_path)";
 
-export const getWebsiteSessions = cache(async (): Promise<Session[]> => {
-  if (!isSupabaseConfigured) return demoSessions();
-
+/**
+ * Sesi tayang dalam jendela website + sisa slot. `members` = hanya visibilitas "Member" (klien login);
+ * `slug` = satu sesi saja. Kolom book_via_kuy (migrasi 20261203010000) belum ada → muat tanpa kolom itu
+ * (= Booking via Kuyy), bukan jadwal statis.
+ */
+async function loadSessions(client: SupabaseClient, { members = false, slug }: { members?: boolean; slug?: string } = {}) {
   const since = new Date(Date.now() - PAST_WINDOW_DAYS * 86_400_000).toISOString();
-  const client = createSupabasePublicClient();
-  const fetchSessions = (columns: string) =>
-    client.from("sessions").select(columns).in("status", ["published", "completed"]).gte("starts_at", since).order("starts_at").limit(500);
+  const fetchSessions = (columns: string) => {
+    let query = client.from("sessions").select(columns).in("status", ["published", "completed"]).gte("starts_at", since);
+    // RLS sudah menyaring publish_at untuk member biasa; akun tim admin melihat semua → saring juga di sini.
+    if (members) query = query.eq("visibility", "members").or(`publish_at.is.null,publish_at.lte.${new Date().toISOString()}`);
+    if (slug) query = query.eq("slug", slug);
+    return query.order("starts_at").limit(500);
+  };
   const [first, { data: slots }] = await Promise.all([
     fetchSessions(SESSION_COLUMNS),
     // Sisa slot sesi mendatang (bookings tidak bisa dibaca publik → fungsi SECURITY DEFINER).
     client.rpc("public_session_slots"),
   ]);
-  // Kolom book_via_kuy (migrasi 20261203010000) belum ada → muat tanpa kolom itu (= Booking via Kuyy), bukan jadwal statis.
   const { data, error } = first.error && /book_via_kuy/.test(first.error.message) ? await fetchSessions(SESSION_COLUMNS.replace(" book_via_kuy,", "")) : first;
+  return { error, sessions: data ? toWebsiteSessions(data as unknown as Row[], slots as SlotRow[] | null) : null };
+}
+
+export const getWebsiteSessions = cache(async (): Promise<Session[]> => {
+  if (!isSupabaseConfigured) return demoSessions();
+  const { sessions, error } = await loadSessions(createSupabasePublicClient());
   // Database tidak bisa dihubungi → tetap tampilkan jadwal statis, jangan halaman error.
-  if (error || !data) {
+  if (!sessions) {
     console.error("[sessions] gagal memuat dari Supabase:", error?.message);
     return contentSessions;
   }
-  return toWebsiteSessions(data as unknown as Row[], slots as SlotRow[] | null);
+  return sessions;
 });
 
 /**
  * Sesi dengan visibilitas "Member" (admin › Publikasi › Visibilitas) — hanya untuk member yang login.
  * Dibaca dengan sesi login (RLS), jadi halaman publik yang di-cache tetap tanpa sesi ini. Tanpa login → [].
+ * `slug` = satu sesi saja (halaman detail).
  */
-export const getMemberOnlySessions = cache(async (): Promise<Session[]> => {
+export const getMemberOnlySessions = cache(async (slug?: string): Promise<Session[]> => {
   if (!isSupabaseConfigured) return [];
   const { supabase, user } = await getMemberSession();
   if (!user) return [];
-  const since = new Date(Date.now() - PAST_WINDOW_DAYS * 86_400_000).toISOString();
-  const [{ data, error }, { data: slots }] = await Promise.all([
-    supabase
-      .from("sessions")
-      .select(SESSION_COLUMNS)
-      .eq("visibility", "members")
-      .in("status", ["published", "completed"])
-      // RLS sudah menyaring publish_at untuk member biasa; akun tim admin melihat semua → saring juga di sini.
-      .or(`publish_at.is.null,publish_at.lte.${new Date().toISOString()}`)
-      .gte("starts_at", since)
-      .order("starts_at")
-      .limit(200),
-    supabase.rpc("public_session_slots"),
-  ]);
-  if (error || !data) {
-    if (error) console.error("[sessions] gagal memuat sesi member:", error.message);
-    return [];
-  }
-  return toWebsiteSessions(data as unknown as Row[], slots as SlotRow[] | null);
+  const { sessions, error } = await loadSessions(supabase, { members: true, slug });
+  if (error) console.error("[sessions] gagal memuat sesi member:", error.message);
+  return sessions ?? [];
 });
 
 type SlotRow = { session_id: string; slots_left: number };

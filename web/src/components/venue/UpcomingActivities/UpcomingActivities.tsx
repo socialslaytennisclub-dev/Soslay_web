@@ -7,6 +7,7 @@ import { activityTypeLabel, levelLabel, sessionBooking, sessionStart, sessionTim
 import { venuePage } from "@/content/venues";
 import { formatJamRange, formatTanggal } from "@/lib/format";
 import { blurProps } from "@/lib/image";
+import { upcomingSessions } from "@/lib/sessions";
 import { useMemberSessions } from "@/components/activity/SessionsSection/MemberSessions";
 import { SplitHeading } from "../SplitHeading/SplitHeading";
 import styles from "./UpcomingActivities.module.css";
@@ -93,7 +94,7 @@ function UpcomingCard({ session }: { session: Session }) {
 export function UpcomingActivities({ venueName, sessions: publicSessions }: { venueName: string; sessions: Session[] }) {
   const memberSessions = useMemberSessions().filter((s) => s.venue.name === venueName);
   const sessions = memberSessions.length
-    ? [...publicSessions, ...memberSessions].sort((a, b) => sessionStart(a).getTime() - sessionStart(b).getTime()).slice(0, upcoming.limit)
+    ? upcomingSessions([...publicSessions, ...memberSessions], new Date()).slice(0, upcoming.limit)
     : publicSessions;
   return (
     <section className={styles.section} aria-labelledby="upcoming-title">
