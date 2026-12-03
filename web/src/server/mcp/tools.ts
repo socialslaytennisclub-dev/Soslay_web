@@ -39,7 +39,7 @@ const participant = z.object({
 
 const activityInput = z.object({
   title: z.string().min(1).describe("Judul event Kuyy apa adanya"),
-  type: z.enum(TYPE_SLUGS).describe(`Tipe activity: ${activityTypes.map((t) => `${t.slug} = ${t.label}`).join(", ")}. Mabar → weekly-mabar`),
+  type: z.enum(TYPE_SLUGS).describe(`Tipe activity: ${activityTypes.map((t) => `${t.slug} = ${t.label}`).join(", ")}. Mabar → weekly-mabar; social hanya untuk padel (social/brunch tenis → match-day)`),
   venue: z.string().min(1).describe("Nama venue (dari halaman Kuyy) — dicocokkan ke daftar venue Slay Club"),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Tanggal WIB, YYYY-MM-DD"),
   start: z.string().regex(/^\d{2}:\d{2}$/).describe("Jam mulai WIB, HH:MM"),

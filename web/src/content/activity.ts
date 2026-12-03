@@ -14,7 +14,7 @@ export const activityTypes = [
   { slug: "match-day", label: "Tennis Event" },
   { slug: "tennis-escape", label: "Tennis Escape" },
   { slug: "beginner-coaching", label: "Coaching Session" },
-  { slug: "social", label: "Tennis Social" },
+  { slug: "social", label: "Padel Social" },
 ] as const;
 
 export type ActivityTypeSlug = (typeof activityTypes)[number]["slug"];
@@ -148,7 +148,7 @@ export const sessions: Session[] = [
   {
     slug: "tennis-brunch-swan-paradise",
     title: "Tennis + Brunch",
-    type: "social",
+    type: "match-day",
     venue: { name: "Swan Paradise Pramana", city: "Bali" },
     date: "2026-12-13",
     start: "07:00",
@@ -257,12 +257,12 @@ export const activityLandings = [
   },
   {
     type: "social",
-    wordmark: "Social",
-    title: "Social Sessions, Good Company",
+    wordmark: "Padel",
+    title: "Padel Socials, Good Company",
     highlight: "Good Company",
-    description: "Laid-back sessions to hit, hang out, and meet the community — come for the rallies, stay for the people.",
-    meta: ["Relaxed vibes", "All levels", "Jakarta & Bali"],
-    image: { src: "/images/home/community-court.webp", alt: "Soslay members together on court", position: "50% 50%" },
+    description: "Our padel side quest — laid-back doubles, then hang out with the community. New to padel? Come anyway, we’ll rotate partners so everyone plays.",
+    meta: ["Padel doubles", "All levels", "Jakarta & Bali"],
+    image: { src: "/images/home/community-court.webp", alt: "Soslay community members together on court", position: "50% 50%" },
   },
 ] as const satisfies {
   type: ActivityTypeSlug;
