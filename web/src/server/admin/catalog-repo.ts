@@ -4,7 +4,7 @@ import { LOW_STOCK, productCategories, productDetails, products as contentProduc
 import { venueList } from "@/content/venues";
 import { sortFits, TSHIRT_CATEGORY, variantLabels } from "@/lib/product-fit";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { timezoneForCity } from "@/lib/venue-options";
+import { timezoneForCity, toVenueSport } from "@/lib/venue-options";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getDataset } from "./dataset";
 import { monthKey } from "./time";
@@ -39,6 +39,7 @@ const loadVenueForms = cache(async (): Promise<VenueForm[]> => {
       name: v.name,
       city: LEGACY_CITY[v.city] ?? v.city,
       area: v.area ?? "",
+      sport: toVenueSport(v.sport),
       type: v.venue_type ?? "",
       address: v.address ?? "",
       mapsUrl: v.maps_url ?? "",
@@ -62,6 +63,7 @@ const loadVenueForms = cache(async (): Promise<VenueForm[]> => {
     name: v.name,
     city: LEGACY_CITY[v.city] ?? v.city,
     area: "",
+    sport: v.sport ?? "tennis",
     type: v.type,
     address: "",
     mapsUrl: "",
@@ -93,6 +95,7 @@ export async function listVenues(): Promise<AdminVenue[]> {
       slug: v.slug,
       name: v.name,
       city: v.city,
+      sport: v.sport,
       type: v.type,
       image: v.coverPath || "/images/home/venue-common-grounds.webp",
       courts: v.courts.length,
@@ -124,7 +127,7 @@ export async function getVenueForm(slug: string): Promise<VenueForm | null> {
 }
 
 export function emptyVenueForm(): VenueForm {
-  return { id: null, slug: "", name: "", city: "", area: "", type: "Outdoor", address: "", mapsUrl: "", landmark: "", timezone: "Asia/Jakarta", surface: "", facilities: [], courtColor: "", tagline: "", description: "", coverPath: "", heroPath: "", courts: ["Court 1"], active: false, homepage: false };
+  return { id: null, slug: "", name: "", city: "", area: "", sport: "tennis", type: "Outdoor", address: "", mapsUrl: "", landmark: "", timezone: "Asia/Jakarta", surface: "", facilities: [], courtColor: "", tagline: "", description: "", coverPath: "", heroPath: "", courts: ["Court 1"], active: false, homepage: false };
 }
 
 /** Foto yang sudah ada di website — pilihan cover sampai upload (Supabase Storage) tersedia. */

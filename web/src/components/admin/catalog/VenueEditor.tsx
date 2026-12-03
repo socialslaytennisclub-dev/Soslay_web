@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { cx } from "@/lib/cx";
-import { INDONESIA_CITIES, MAX_COURTS, timezoneForCity, VENUE_FACILITIES, VENUE_SURFACES, VENUE_TIMEZONES, VENUE_TYPES, websiteRegion } from "@/lib/venue-options";
+import { INDONESIA_CITIES, MAX_COURTS, timezoneForCity, VENUE_FACILITIES, VENUE_SPORTS, VENUE_SURFACES, VENUE_TIMEZONES, VENUE_TYPES, websiteRegion } from "@/lib/venue-options";
 import { shrinkImage } from "@/lib/image-resize";
 import { deleteVenue, discardVenueUploads, saveVenue, uploadVenuePhoto } from "@/server/admin/actions/catalog";
 import type { VenueForm } from "@/server/admin/types";
@@ -181,7 +181,11 @@ export function VenueEditor({ initial, imageOptions, initialNotice }: { initial:
                 <input className={styles.input} value={v.area} onChange={(e) => set("area", e.target.value)} placeholder="mis. Menteng, Jakarta Pusat" />
               </label>
             </div>
-            <SingleChips label="Tipe court *" options={typeOptions} value={v.type as (typeof VENUE_TYPES)[number]} onChange={(t) => set("type", t)} />
+            {/* Tipe olahraga di sebelah tipe court; turun ke baris berikutnya bila tidak muat. */}
+            <div style={{ display: "flex", flexWrap: "wrap", columnGap: "var(--space-32)", rowGap: "var(--space-16)" }}>
+              <SingleChips label="Tipe olahraga *" options={VENUE_SPORTS} value={v.sport} onChange={(x) => set("sport", x)} />
+              <SingleChips label="Tipe court *" options={typeOptions} value={v.type as (typeof VENUE_TYPES)[number]} onChange={(t) => set("type", t)} />
+            </div>
             <TextArea label="Deskripsi" value={v.description} onChange={(x) => set("description", x)} maxLength={500} rows={4} />
             <label className={styles.field}>
               <span className={styles.label}>Warna court</span>

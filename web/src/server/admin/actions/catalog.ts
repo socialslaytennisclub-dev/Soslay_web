@@ -7,7 +7,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { discardUploads, uploadPublicImage } from "../../storage";
 import { canonicalTshirtFit, fitSkuPart, hasFitVariants, TSHIRT_CATEGORY, TSHIRT_FITS } from "@/lib/product-fit";
 import { planVariantSync, type ExistingVariant } from "@/lib/product-variants";
-import { isKnownCity, isVenueTimezone, VENUE_FACILITIES, VENUE_SURFACES } from "@/lib/venue-options";
+import { isKnownCity, isVenueSport, isVenueTimezone, VENUE_FACILITIES, VENUE_SURFACES } from "@/lib/venue-options";
 import { monthKey } from "../time";
 import type { ProductForm, VenueForm } from "../types";
 import { audit, done, fail, PUBLIC_SESSION_PATHS, refreshPaths, requireEditor, type ActionResult } from "./common";
@@ -202,6 +202,7 @@ function validateVenue(v: VenueForm): string | null {
   if (!v.name.trim()) return "Nama venue wajib diisi.";
   if (!isKnownCity(v.city)) return "Pilih kota dari daftar.";
   if (!isVenueTimezone(v.timezone)) return "Pilih zona waktu.";
+  if (!isVenueSport(v.sport)) return "Pilih tipe olahraga.";
   if (!v.type.trim()) return "Pilih tipe court.";
   if (v.courtColor.trim().length > 60) return "Warna court maksimal 60 karakter.";
   if (!v.address.trim()) return "Alamat lengkap wajib diisi.";
@@ -228,6 +229,7 @@ export async function saveVenue(input: VenueForm): Promise<ActionResult> {
     name: input.name.trim(),
     city: input.city,
     area: input.area.trim() || null,
+    sport: input.sport,
     venue_type: input.type.trim() || null,
     address: input.address.trim() || null,
     maps_url: input.mapsUrl.trim() || null,

@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { cx } from "@/lib/cx";
-import { websiteRegion } from "@/lib/venue-options";
+import { VENUE_SPORTS, websiteRegion, type VenueSport } from "@/lib/venue-options";
 import { setVenueVisible } from "@/server/admin/actions/catalog";
 import type { AdminVenue } from "@/server/admin/types";
 import { AdminIcon } from "../ui/AdminIcon";
@@ -23,6 +23,7 @@ type Sort = (typeof SORTS)[number]["value"];
 export function VenueGrid({ initial, monthLabel }: { initial: AdminVenue[]; monthLabel: string }) {
   const [venues, setVenues] = useState(initial);
   const [city, setCity] = useState<string>("all");
+  const [sport, setSport] = useState<VenueSport | "all">("all");
   const [sort, setSort] = useState<Sort>("popular");
   const [pending, startToggle] = useTransition();
 
@@ -40,7 +41,10 @@ export function VenueGrid({ initial, monthLabel }: { initial: AdminVenue[]; mont
   // Tab kota: wilayah website (Jakarta & Jabodetabek, Bali) + kota lain yang punya venue.
   const groupOf = (c: string) => websiteRegion(c) ?? c;
   const cities = [...new Set(["Jakarta", "Bali", ...venues.map((v) => groupOf(v.city))])];
-  const shown = venues
+  // Filter olahraga dulu — jumlah di tab kota mengikuti olahraga yang dipilih.
+  const bySport = venues.filter((v) => sport === "all" || v.sport === sport);
+  const sportLabel = (s: VenueSport) => VENUE_SPORTS.find((x) => x.value === s)?.label ?? s;
+  const shown = bySport
     .filter((v) => city === "all" || groupOf(v.city) === city)
     .sort((a, b) =>
       sort === "name" ? a.name.localeCompare(b.name) : sort === "sessions" ? b.sessionsThisMonth - a.sessionsThisMonth : (b.occupancy ?? -1) - (a.occupancy ?? -1),
@@ -50,7 +54,7 @@ export function VenueGrid({ initial, monthLabel }: { initial: AdminVenue[]; mont
     <>
       <div className={styles.toolbar}>
         <div className={styles.pillTabs} role="group" aria-label="Kota">
-          {[["all", "Semua", venues.length] as const, ...cities.map((c) => [c, c, venues.filter((v) => groupOf(v.city) === c).length] as const)].map(([value, label, count]) => (
+          {[["all", "Semua", bySport.length] as const, ...cities.map((c) => [c, c, bySport.filter((v) => groupOf(v.city) === c).length] as const)].map(([value, label, count]) => (
             <button key={value} type="button" aria-pressed={city === value} className={cx(styles.pillTab, city === value && styles.pillTabActive)} onClick={() => setCity(value)}>
               {label}
               <span className={styles.tabCount}>{count}</span>
@@ -58,6 +62,19 @@ export function VenueGrid({ initial, monthLabel }: { initial: AdminVenue[]; mont
           ))}
         </div>
         <div className={styles.actions}>
+          <label className={styles.select}>
+            <AdminIcon name="funnel-simple" size={16} />
+            <span className="visually-hidden">Olahraga</span>
+            <select value={sport} onChange={(e) => setSport(e.target.value as VenueSport | "all")}>
+              <option value="all">Olahraga: Semua</option>
+              {VENUE_SPORTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  Olahraga: {s.label}
+                </option>
+              ))}
+            </select>
+            <AdminIcon name="caret-down" size={14} />
+          </label>
           <label className={styles.select}>
             <AdminIcon name="arrows-down-up" size={16} />
             <span className="visually-hidden">Urutkan</span>
@@ -100,7 +117,7 @@ export function VenueGrid({ initial, monthLabel }: { initial: AdminVenue[]; mont
                   </Link>
                 </h2>
                 <p className={styles.muted}>
-                  {v.city} · {v.type}
+                  {v.city} · {sportLabel(v.sport)} · {v.type}
                   {v.note && ` · ${v.note}`}
                 </p>
               </div>
