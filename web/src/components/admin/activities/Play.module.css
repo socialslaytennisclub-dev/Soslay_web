@@ -592,6 +592,32 @@
   color: var(--color-navy-900);
 }
 
+/* Langkah bernomor (reset global menghapus nomor <ol>). */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding-left: 20px;
+  list-style: decimal;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-indigo-muted);
+}
+
+.steps li::marker {
+  font-weight: var(--weight-semibold);
+  color: var(--color-navy-900);
+}
+
+/* Tombol bookmark di baris sendiri, bukan menempel di tengah kalimat. */
+.stepButton {
+  display: flex;
+  width: fit-content;
+  margin-top: var(--space-8);
+  cursor: grab;
+}
+
 .readBox {
   display: flex;
   flex-direction: column;

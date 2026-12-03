@@ -1,6 +1,6 @@
 import { Info } from "lucide-react";
 import { cx } from "@/lib/cx";
-import { isUnstarted, planRounds, ROUND_STATUS_LABEL, skippedLabel, type RoundPlan } from "@/lib/rounds";
+import { isUnstarted, planRounds, ROUND_STATUS_LABEL, type RoundPlan } from "@/lib/rounds";
 import { initials, teamName } from "@/lib/text";
 import type { DetailMatch, MemberSessionDetail } from "@/server/member/session-detail";
 import { ScoreRulesButton } from "./LiveActions";
@@ -72,10 +72,15 @@ export function PlayerLiveCard({ detail: d, round, plan = planOf(d), total = max
   const done = d.phase === "done";
   const isLive = !done && round === d.currentRound;
   const status = plan.statusOf(round);
-  const skipped = skippedLabel(plan.skipped);
   const now = d.matches.find((m) => m.round === round && m.mySide);
-  // Match berikutnya mengikuti urutan main: ronde terkecil yang belum dimulai (termasuk yang dilewati).
-  const next = isLive && !now ? d.matches.find((m) => m.mySide && m.scoreA === null && isUnstarted(plan.statusOf(m.round))) : undefined;
+  // Match berikutnya mengikuti urutan auto-advance (SQL session_next_round): ronde belum dimulai setelah ronde
+  // live lebih dulu, baru ronde yang dulu dilewati (sebelum ronde live).
+  const next =
+    isLive && !now
+      ? d.matches
+          .filter((m) => m.mySide && m.scoreA === null && isUnstarted(plan.statusOf(m.round)))
+          .sort((x, y) => Number(x.round < round) - Number(y.round < round) || x.round - y.round)[0]
+      : undefined;
   const shown = now ?? next;
   const view = shown ? perspective(shown) : null;
   // Word joiner (U+2060) di sekitar "–": skor tidak terpotong ke baris baru di judul.
@@ -99,7 +104,7 @@ export function PlayerLiveCard({ detail: d, round, plan = planOf(d), total = max
           : `Ronde ${round} · Court ${now.court} · ${isUnstarted(status) ? "belum dimulai" : "belum ada skor"}`
         : `Kamu rest di Ronde ${round}`;
   const eyebrow = isLive
-    ? `Sedang berlangsung · Ronde ${round} dari ${total}${skipped ? ` · ${skipped}` : ""}`
+    ? `Sedang berlangsung · Ronde ${round} dari ${total}`
     : done
       ? d.isHost
         ? `Sesi selesai · Ronde ${round} dari ${total}`
@@ -152,7 +157,6 @@ export function HostLiveCard({ detail: d, round, plan = planOf(d), total = maxRo
           {isLive ? (
             <>
               Sedang berlangsung · Ronde {round} dari {total}
-              {plan.skipped.length > 0 && ` · ${skippedLabel(plan.skipped)?.replace("dilewati", "belum dimulai")}`}
             </>
           ) : d.phase === "done" ? (
             `Sesi selesai · Ronde ${round} dari ${total}`

@@ -2,6 +2,7 @@ import type { OrderStage, ShippingMethod } from "@/lib/checkout";
 import type { MyOrder } from "@/server/shop/types";
 import type { KudosTop, MemberKudos } from "@/lib/kudos";
 import type { CrewRole } from "@/lib/crew";
+import type { VenueSport } from "@/lib/venue-options";
 /**
  * Tipe data admin — cermin dari tabel/view di supabase/migrations (profiles, member_stats,
  * sessions + session_fill, bookings, orders, …). UI admin hanya bergantung pada tipe ini,
@@ -295,6 +296,12 @@ export type SessionDetail = SessionRow & {
   visibleUntil: string | null;
   waitlistEnabled: boolean;
   membersOnly: boolean;
+  /** true = tombol Booking website ke Kuyy (link Kuy / halaman Social Slay); false = booking langsung di website. */
+  bookViaKuy: boolean;
+  /** Booking langsung di website: status transfer & bukti menunggu verifikasi (kartu "Pembayaran booking website"). */
+  webPayments: import("./web-payments").WebPaymentRow[];
+  /** Booking website belum lunas (data live) — kartu pembayaran tetap tampil walau toggle "Booking via Kuyy" nyala lagi. */
+  webPaymentsOpen: number;
   showOnHomepage: boolean;
   recommendedLevels: TennisLevel[];
   repeatWeekly: boolean;
@@ -585,6 +592,7 @@ export type AdminVenue = {
   slug: string;
   name: string;
   city: string;
+  sport: VenueSport;
   type: string;
   image: string;
   courts: number;
@@ -657,6 +665,8 @@ export type VenueForm = {
   /** "Jakarta" / "Bali" (wilayah website) atau kota lain di Indonesia (lib/venue-options). */
   city: string;
   area: string;
+  /** Tipe olahraga (kolom venues.sport) — default "tennis". */
+  sport: VenueSport;
   type: string;
   address: string;
   mapsUrl: string;

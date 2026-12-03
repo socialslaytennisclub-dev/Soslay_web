@@ -52,8 +52,9 @@ export function typeFromTitle(title: string): string {
   const t = title.toLowerCase();
   if (/coach|clinic|kelas|lesson/.test(t)) return "beginner-coaching";
   if (/escape/.test(t)) return "tennis-escape";
-  if (/social|brunch|party/.test(t)) return "social";
-  if (/match ?day|tournament|turnamen|event/.test(t)) return "match-day";
+  // "social" = Padel Social: hanya judul padel. Social/brunch/party tenis → Tennis Event.
+  if (/padel/.test(t)) return "social";
+  if (/match ?day|tournament|turnamen|event|social|brunch|party/.test(t)) return "match-day";
   return "weekly-mabar";
 }
 

@@ -33,7 +33,7 @@ export type RoundPlan = {
   statusOf: (round: number) => RoundStatus;
   /** Pilihan default "Mulai Ronde": nomor terkecil yang belum dimulai (termasuk yang dilewati). */
   next: number | null;
-  /** Ronde tepat setelah ronde live (`current`) — ronde berurutan: satu-satunya yang bisa dimulai berikutnya. */
+  /** Ronde belum dimainkan pertama setelah ronde live (`current`) — tujuan "Lanjut" & auto-advance (SQL session_next_round). */
   after: number | null;
   skipped: number[];
 };
@@ -66,16 +66,13 @@ export function planRounds(matches: RoundMatch[], current: number | null, starte
     rounds,
     statusOf: (r) => status.get(r) ?? "later",
     next,
-    after: current !== null ? (rounds.find((r) => r > current) ?? null) : null,
+    after: current !== null ? (rounds.find((r) => r > current && !begun.has(r) && !complete(r)) ?? null) : null,
     skipped: rounds.filter((r) => status.get(r) === "skipped"),
   };
 }
 
 /** "R4 & R8" — daftar ronde untuk label & banner. */
 export const roundList = (rounds: number[]) => rounds.map((r) => `R${r}`).join(" & ");
-
-/** "R8 dilewati" / "R4 & R8 dilewati" — null bila tidak ada. */
-export const skippedLabel = (skipped: number[]) => (skipped.length ? `${roundList(skipped)} dilewati` : null);
 
 /**
  * Ronde live bila sesi belum punya current_round (live otomatis di jam jadwal): ronde terakhir yang sudah

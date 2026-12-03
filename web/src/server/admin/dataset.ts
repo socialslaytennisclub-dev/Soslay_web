@@ -24,6 +24,8 @@ import { DAY } from "./time";
 export type DataMember = demo.DemoMember & { memberCode: string; tier?: Tier; status?: MemberStatus };
 export type DataSession = demo.DemoSession & {
   kuyUrl?: string | null;
+  /** Toggle "Booking via Kuyy" (kolom book_via_kuy); tanpa nilai (mode demo) → true. */
+  bookViaKuy?: boolean;
   /** URL foto cover dari Storage (null → foto venue). */
   coverPath?: string | null;
   visibleUntil?: Date | null;
@@ -211,7 +213,7 @@ type StatsRow = { member_id: string; points_balance: number; points_earned: numb
 type SessionRow = {
   id: string; title: string; type_slug: string; description: string | null; court_label: string | null; starts_at: string; ends_at: string;
   capacity: number; price: number; points_per_attendance: number; status: demo.SessionStatus; publish_at: string | null;
-  visibility: "public" | "members" | "link"; waitlist_enabled: boolean; members_only: boolean; show_on_homepage: boolean;
+  visibility: "public" | "members" | "link"; waitlist_enabled: boolean; members_only: boolean; /** Tanpa kolom (migrasi belum dijalankan) → undefined = true. */ book_via_kuy?: boolean; show_on_homepage: boolean;
   recommended_levels: TennisLevel[]; series_id: string | null; kuy_booking_url: string | null; visible_until: string | null; cover_path: string | null; created_at: string;
   trip_id: string | null; trip_order: number | null; sold_single: boolean; single_quota: number | null;
   venues: { name: string; courts: string[]; city: string; venue_type: string | null; cover_path: string | null } | null;
@@ -225,17 +227,18 @@ type OrderRowDb = {
   shipping_method: ShippingMethod | null; proof_rejections: number; order_payment_proofs: { status: string; uploaded_at: string }[];
 };
 
+const SESSION_COLUMNS =
+  "id, title, type_slug, description, court_label, starts_at, ends_at, capacity, price, points_per_attendance, status, publish_at, visibility, waitlist_enabled, members_only, book_via_kuy, show_on_homepage, recommended_levels, series_id, kuy_booking_url, visible_until, cover_path, created_at, trip_id, trip_order, sold_single, single_quota, venues(name, courts, city, venue_type, cover_path), session_crew(role, staff_members(full_name))";
+
 async function loadLive(): Promise<Dataset> {
   const client = await createSupabaseServerClient();
   const now = new Date();
   const fetchRows = () => Promise.all([
     fetchAll<ProfileRow>(client, "profiles", PROFILE_COLUMNS, { order: "joined_at" }),
     fetchAll<StatsRow>(client, "member_stats", "member_id, points_balance, points_earned, total_spent", { order: "member_id", unique: "member_id" }),
-    fetchAll<SessionRow>(
-      client,
-      "sessions",
-      "id, title, type_slug, description, court_label, starts_at, ends_at, capacity, price, points_per_attendance, status, publish_at, visibility, waitlist_enabled, members_only, show_on_homepage, recommended_levels, series_id, kuy_booking_url, visible_until, cover_path, created_at, trip_id, trip_order, sold_single, single_quota, venues(name, courts, city, venue_type, cover_path), session_crew(role, staff_members(full_name))",
-      { order: "starts_at" },
+    // Kolom book_via_kuy (migrasi 20261203010000) belum ada → muat tanpa kolom itu (= Booking via Kuyy), jangan gagal.
+    fetchAll<SessionRow>(client, "sessions", SESSION_COLUMNS, { order: "starts_at" }).catch((e: Error) =>
+      /book_via_kuy/.test(e.message) ? fetchAll<SessionRow>(client, "sessions", SESSION_COLUMNS.replace(" book_via_kuy,", ""), { order: "starts_at" }) : Promise.reject(e),
     ),
     fetchAll<BookingRow>(client, "bookings", "session_id, member_id, status, payment_status, source, guests, checked_in_at, created_at", { order: "created_at" }),
     fetchAll<OrderRowDb>(
@@ -301,6 +304,7 @@ async function loadLive(): Promise<Dataset> {
     recommendedLevels: s.recommended_levels ?? [],
     repeatWeekly: Boolean(s.series_id),
     kuyUrl: s.kuy_booking_url,
+    bookViaKuy: s.book_via_kuy ?? true,
     coverPath: s.cover_path,
     tripId: s.trip_id ?? undefined,
     tripOrder: s.trip_order ?? undefined,

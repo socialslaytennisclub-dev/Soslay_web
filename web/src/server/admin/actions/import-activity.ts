@@ -19,7 +19,7 @@ import { saveSession } from "./sessions";
 export type ImportActivityInput = {
   title: string;
   typeSlug: string;
-  /** Maks. 500 karakter (dari teks halaman Kuyy yang ditempel admin). */
+  /** Maks. SESSION_DESCRIPTION_MAX karakter (dari teks halaman Kuyy yang ditempel admin). */
   description: string;
   venueName: string;
   /** WIB: "2026-11-22", "16:00". */
@@ -66,6 +66,8 @@ async function createWithParticipants(input: ImportActivityInput, importParticip
       levels: [],
       waitlist: false,
       membersOnly: false,
+      // Activity dari event Kuyy → booking tetap lewat Kuyy.
+      bookViaKuy: true,
       visibility: "public",
       visibleUntil: "",
       homepage: false,

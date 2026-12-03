@@ -171,7 +171,7 @@ const SESSION_TEMPLATES = [
   { title: "Weekly MABAR", typeSlug: "weekly-mabar", day: 0, hour: 16, hours: 3, capacity: 24 },
   { title: "Beginner Coaching", typeSlug: "beginner-coaching", day: 3, hour: 18, hours: 2, capacity: 12 },
   { title: "Tennis Match Day", typeSlug: "match-day", day: 6, hour: 8, hours: 4, capacity: 32 },
-  { title: "Social Rally", typeSlug: "social", day: 5, hour: 19, hours: 2, capacity: 16 },
+  { title: "Padel Social", typeSlug: "social", day: 5, hour: 19, hours: 2, capacity: 16 },
   { title: "Night Mabar", typeSlug: "weekly-mabar", day: 2, hour: 19, hours: 2, capacity: 16 },
 ];
 const JAKARTA_VENUES = venueList.filter((v) => v.city === "Jakarta").map((v) => v.name);
@@ -190,7 +190,7 @@ const DESCRIPTION: Record<string, string> = {
   "beginner-coaching": "Sesi latihan dasar bersama coach: grip, forehand, backhand, dan servis. Cocok untuk yang baru mulai.",
   "match-day": "Format turnamen santai — round robin doubles dengan papan skor. Pemenang dapat merch Soslay.",
   "tennis-escape": "Main tenis di lapangan tropis Bali, lanjut brunch bareng. Termasuk fotografer & transport lokal.",
-  social: "Rally ringan lalu nongkrong bareng komunitas. Datang sendiri pun pasti dapat teman main.",
+  social: "Main padel doubles santai lalu nongkrong bareng komunitas. Baru pertama main padel atau datang sendiri pun pasti dapat partner.",
 };
 const LEVELS_FOR: Record<string, TennisLevel[]> = {
   "weekly-mabar": ["beginner_intermediate", "intermediate"],

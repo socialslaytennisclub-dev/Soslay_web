@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, useTransition
 import { senderBanks } from "@/content/checkout";
 import { fmtDayDate, fmtSize, fmtTime, PROOF_MAX_BYTES, PROOF_TYPES, rp } from "@/lib/checkout";
 import { cx } from "@/lib/cx";
+import { submitBookingProof } from "@/server/member/web-booking-actions";
 import { changePickupSession, confirmReceived, submitProof } from "@/server/shop/actions";
 import type { PickupSession, ProofView } from "@/server/shop/types";
 import styles from "./Checkout.module.css";
@@ -67,12 +68,14 @@ type ProofFormProps = {
   /** Teks di bawah tombol (desktop). */
   helper?: string;
   onDone?: () => void;
+  /** Bukti untuk booking activity di website (bukan pesanan Shop): `code` diabaikan. */
+  booking?: { slug: string; id: string };
 };
 
 const today = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 
 /** Upload bukti transfer: dropzone / file + nama pengirim, bank, jumlah, tanggal, catatan. */
-export function ProofForm({ code, total, previous, defaultSender, helper, onDone }: ProofFormProps) {
+export function ProofForm({ code, total, previous, defaultSender, helper, onDone, booking }: ProofFormProps) {
   const router = useRouter();
   const inputId = useId();
   const formId = `proof-${useId().replace(/:/g, "")}`;
@@ -112,7 +115,7 @@ export function ProofForm({ code, total, previous, defaultSender, helper, onDone
     form.set("file", file);
     for (const [k, v] of Object.entries(fields)) form.set(k, v);
     start(async () => {
-      const result = await submitProof(code, form);
+      const result = booking ? await submitBookingProof(booking.slug, booking.id, form) : await submitProof(code, form);
       if (!result.ok) return setError(result.error);
       onDone?.();
       router.refresh();

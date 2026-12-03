@@ -14,7 +14,7 @@ export const activityTypes = [
   { slug: "match-day", label: "Tennis Event" },
   { slug: "tennis-escape", label: "Tennis Escape" },
   { slug: "beginner-coaching", label: "Coaching Session" },
-  { slug: "social", label: "Tennis Social" },
+  { slug: "social", label: "Padel Social" },
 ] as const;
 
 export type ActivityTypeSlug = (typeof activityTypes)[number]["slug"];
@@ -34,6 +34,8 @@ export type Session = {
   image: string;
   imagePosition?: string;
   bookingUrl: string;
+  /** Toggle admin "Booking via Kuyy" — false = dibooking langsung di website; tanpa nilai = true. Baca lewat sessionBooking. */
+  bookViaKuy?: boolean;
   /** Kandidat untuk hero "Aktivitas mendatang". */
   featured?: boolean;
   /** Harga mulai (Rupiah), kapasitas, sisa slot & level — kartu "Upcoming Activities" (Venue detail). */
@@ -45,6 +47,17 @@ export type Session = {
 
 export type TennisLevel = "beginner" | "beginner_intermediate" | "intermediate" | "intermediate_advanced" | "advanced";
 
+
+/** Halaman activity yang dibooking langsung di website (detail + tombol Join). */
+export const sessionPagePath = (slug: string) => `/activity/sesi/${slug}`;
+
+/**
+ * Titik cabang tombol "Booking" website (toggle admin "Booking via Kuyy"): via Kuyy → link event Kuy
+ * (atau halaman Social Slay di Kuyy), tab baru; via web → halaman activity di website (Join + bayar transfer).
+ */
+export function sessionBooking(session: Pick<Session, "slug" | "bookingUrl" | "bookViaKuy">): { href: string; external: boolean } {
+  return session.bookViaKuy === false ? { href: sessionPagePath(session.slug), external: false } : { href: session.bookingUrl, external: true };
+}
 
 const LEVEL_ORDER = Object.keys(LEVEL_LABEL) as TennisLevel[];
 
@@ -148,13 +161,18 @@ export const sessions: Session[] = [
   {
     slug: "tennis-brunch-swan-paradise",
     title: "Tennis + Brunch",
-    type: "social",
+    type: "match-day",
     venue: { name: "Swan Paradise Pramana", city: "Bali" },
     date: "2026-12-13",
     start: "07:00",
     end: "11:00",
     image: `${VENUE_IMG}/venue-swan-paradise.webp`,
     bookingUrl: KUYY_PROFILE_URL,
+    // Contoh activity yang dibooking langsung di website (mode demo).
+    bookViaKuy: false,
+    price: 200_000,
+    capacity: 12,
+    slotsLeft: 5,
   },
 ];
 
@@ -257,12 +275,12 @@ export const activityLandings = [
   },
   {
     type: "social",
-    wordmark: "Social",
-    title: "Social Sessions, Good Company",
+    wordmark: "Padel",
+    title: "Padel Socials, Good Company",
     highlight: "Good Company",
-    description: "Laid-back sessions to hit, hang out, and meet the community — come for the rallies, stay for the people.",
-    meta: ["Relaxed vibes", "All levels", "Jakarta & Bali"],
-    image: { src: "/images/home/community-court.webp", alt: "Soslay members together on court", position: "50% 50%" },
+    description: "Our padel side quest — laid-back doubles, then hang out with the community. New to padel? Come anyway, we’ll rotate partners so everyone plays.",
+    meta: ["Padel doubles", "All levels", "Jakarta & Bali"],
+    image: { src: "/images/home/community-court.webp", alt: "Soslay community members together on court", position: "50% 50%" },
   },
 ] as const satisfies {
   type: ActivityTypeSlug;

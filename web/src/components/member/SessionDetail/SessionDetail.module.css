@@ -945,6 +945,13 @@ button.link {
   color: #fff;
 }
 
+/* Mis. "Input skor" di ronde yang belum dimulai — jangan terlihat seperti tombol aktif. */
+.btnNavy:disabled,
+.btnOutline:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 /* ── Tab Live · Leaderboard · Ronde saat sesi berjalan (Figma UIF-07) ── */
 
 .liveHead {

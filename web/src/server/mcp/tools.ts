@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { activityTypes } from "@/content/activity";
+import { SESSION_DESCRIPTION_MAX } from "@/lib/session-limits";
 import { matchVenue } from "@/lib/kuy-activity";
 import { PUBLIC_SITE_URL } from "@/lib/wa-invite";
 import { importActivityRows, type ImportActivityInput } from "@/server/admin/actions/import-activity";
@@ -39,14 +40,14 @@ const participant = z.object({
 
 const activityInput = z.object({
   title: z.string().min(1).describe("Judul event Kuyy apa adanya"),
-  type: z.enum(TYPE_SLUGS).describe(`Tipe activity: ${activityTypes.map((t) => `${t.slug} = ${t.label}`).join(", ")}. Mabar → weekly-mabar`),
+  type: z.enum(TYPE_SLUGS).describe(`Tipe activity: ${activityTypes.map((t) => `${t.slug} = ${t.label}`).join(", ")}. Mabar → weekly-mabar; social hanya untuk padel (social/brunch tenis → match-day)`),
   venue: z.string().min(1).describe("Nama venue (dari halaman Kuyy) — dicocokkan ke daftar venue Slay Club"),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Tanggal WIB, YYYY-MM-DD"),
   start: z.string().regex(/^\d{2}:\d{2}$/).describe("Jam mulai WIB, HH:MM"),
   end: z.string().regex(/^\d{2}:\d{2}$/).describe("Jam selesai WIB, HH:MM"),
   price: z.number().int().min(0).describe("Harga tiket per orang (Rupiah)"),
   capacity: z.number().int().min(1).optional().describe("Kuota peserta; kosong = jumlah peserta yang ikut (wajib diisi bila belum ada peserta)"),
-  description: z.string().max(500).optional().describe("Deskripsi event, maks. 500 karakter (ringkas bila lebih panjang)"),
+  description: z.string().max(SESSION_DESCRIPTION_MAX).optional().describe(`Deskripsi event apa adanya dari Kuyy, maks. ${SESSION_DESCRIPTION_MAX} karakter`),
   kuy_url: z.string().optional().describe("Link event Kuyy"),
   status: z.enum(["published", "draft"]).optional().describe("Default published"),
   // Sesi Claude dengan daftar tool lama mengirim parameter baru sebagai teks ("0") → diubah ke angka.

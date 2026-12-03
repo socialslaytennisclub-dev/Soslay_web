@@ -294,13 +294,18 @@ console.log(`✓ uji perilaku: member_code ${code}, poin & tier otomatis, protek
   await db.query(`select start_session_round($1, 3::smallint)`, [s]);
   const jumped = await one(`select current_round, started_rounds from sessions where id = $1`, [s]);
   console.assert(jumped.current_round === 3 && jumped.started_rounds.join() === "2,3", `lompat ronde ${JSON.stringify(jumped)}`);
-  // Ronde berurutan (Figma 1284:6086): tidak bisa melompat; skor court terakhir ronde live → ronde berikutnya live.
+  // Lompat ronde (20261203030000): host boleh mulai ronde mana pun yang belum dimainkan — R4 saat R2 live,
+  // R3 jadi Dilewati. Skor court terakhir ronde live → ronde kosong berikutnya live.
   await db.query(`insert into session_matches (session_id, round_no, court_no, a1, a2, b1, b2) values ($1, 4, 1, $2, $3, $4, $5)`, [s, ...ids]);
   await as(null);
   await db.query(`update sessions set current_round = 2, started_rounds = '{1,2}', live_started_at = now() where id = $1`, [s]);
   await as(hostId);
-  const seqHint = await db.query(`select start_session_round($1, 4::smallint)`, [s]).then(() => null, (e) => e.hint);
-  console.assert(seqHint === "round_sequence", `host bisa melompat ke R4 saat R2 live (${seqHint})`);
+  await db.query(`select start_session_round($1, 4::smallint)`, [s]);
+  const leap = await one(`select current_round, started_rounds from sessions where id = $1`, [s]);
+  console.assert(leap.current_round === 4 && leap.started_rounds.join() === "1,2,4", `lompat ke R4 saat R2 live ${JSON.stringify(leap)}`);
+  await as(null);
+  await db.query(`update sessions set current_round = 2, started_rounds = '{1,2}' where id = $1`, [s]);
+  await as(hostId);
   const seqR3 = (await one(`select id from session_matches where session_id = $1 and round_no = 3`, [s])).id;
   const seqR4 = (await one(`select id from session_matches where session_id = $1 and round_no = 4`, [s])).id;
   const seqR2 = (await one(`select id from session_matches where session_id = $1 and round_no = 2`, [s])).id;
@@ -335,6 +340,16 @@ console.log(`✓ uji perilaku: member_code ${code}, poin & tier otomatis, protek
   await db.query(`select start_session_round($1, 3::smallint)`, [s]);
   console.assert((await one(`select current_round from sessions where id = $1`, [s])).current_round === 3, "ronde lama yang dilewati tidak bisa dimulai");
   console.assert((await db.query(`select start_session_round($1, 1::smallint)`, [s]).then(() => null, (e) => e.hint)) === "round_sequence", "ronde lama yang sudah dimainkan bisa dimulai lagi");
+  // R4 ditinggal setengah jalan (dimulai, belum ada skor) → bisa dilanjutkan lagi; ronde yang selesai tidak.
+  await as(null);
+  await db.query(`update session_matches set score_a = null, score_b = null where session_id = $1 and round_no = 4`, [s]);
+  await as(hostId);
+  await db.query(`select start_session_round($1, 4::smallint)`, [s]);
+  console.assert((await one(`select current_round from sessions where id = $1`, [s])).current_round === 4, "ronde setengah jalan tidak bisa dilanjutkan");
+  await db.query(`select start_session_round($1, 3::smallint)`, [s]);
+  // R3 (dulu dilewati) selesai → tidak pindah ke R4 yang sudah dimulai; tetap di R3 (tidak ada ronde kosong lagi).
+  await db.query(`select save_match_score($1, 12::smallint, 9::smallint)`, [seqR3]);
+  console.assert((await one(`select current_round from sessions where id = $1`, [s])).current_round === 3, "auto-advance pindah ke ronde yang sudah dimainkan");
   // Ronde live tanpa current_round: SQL session_live_round = currentRoundOf di lib/rounds.ts, untuk semua
   // kombinasi court berskor / kosong.
   await as(null);
@@ -3041,4 +3056,61 @@ console.log(`✓ uji perilaku: member_code ${code}, poin & tier otomatis, protek
   await as(null);
   console.assert(/permission denied/i.test(denied ?? ""), `member_spend_items terbuka untuk authenticated: ${denied}`);
   console.log("✓ Total spent: activity tidak dobel (Kuyy vs booking), belum bayar/batal tidak dihitung, trip voided tidak, Kasir Shop melihat angka utuh, tanpa izin Members kosong");
+}
+
+// Booking activity di website (20261203020000): booking lewat batas bayar tidak dihitung kuota, booking
+// belum lunas tidak bisa check-in mandiri, booking yang dihidupkan lagi tidak membawa bukti lama yang ditolak.
+{
+  const mk = async (name) => {
+    const { id } = await one(`insert into auth.users default values returning id`);
+    await db.query(`insert into profiles (id, full_name, email) values ($1, $2, $3)`, [id, name, `${name}@example.com`]);
+    return id;
+  };
+  const venueId = (await one(`select id from venues limit 1`)).id;
+  const { id: s } = await one(
+    `insert into sessions (slug, title, type_slug, venue_id, starts_at, ends_at, capacity, status, price, book_via_kuy)
+     values ('web-booking', 'Booking Web', 'weekly-mabar', $1, now() + interval '10 minutes', now() + interval '2 hours', 2, 'published', 150000, false) returning id`,
+    [venueId],
+  );
+  const [wa, wb] = [await mk("wb-a"), await mk("wb-b")];
+  await as(wa);
+  const bookingA = (await one(`select book_session_web($1) id`, [s])).id;
+  const selfErr = await db.query(`select member_self_check_in($1)`, [s]).then(() => null, (e) => e.message);
+  console.assert(/belum diverifikasi/.test(selfErr ?? ""), `booking web belum lunas bisa check-in mandiri (${selfErr})`);
+  await as(null);
+  const fill = async () => Number((await one(`select coalesce((select filled from session_fill_base(array[$1::uuid])), 0) n`, [s])).n);
+  console.assert((await fill()) === 1, "booking web menunggu bayar tidak menempati slot");
+  await db.query(`update bookings set pay_deadline = now() - interval '1 minute' where id = $1`, [bookingA]);
+  console.assert((await fill()) === 0, "booking web lewat batas bayar masih menempati slot");
+  await db.query(
+    `insert into booking_payment_proofs (booking_id, file_path, file_name, sender_name, sender_bank, amount, transfer_date, status, reject_reason)
+     values ($1, 'x/y.jpg', 'y.jpg', 'A', 'BCA', 150000, current_date, 'rejected', 'Nominal tidak sesuai')`,
+    [bookingA],
+  );
+  await as(wb);
+  await db.query(`select book_session_web($1)`, [s]);
+  console.assert((await one(`select status from bookings where id = $1`, [bookingA])).status === "cancelled", "booking lewat batas tidak dibatalkan");
+  await as(wa);
+  const revived = (await one(`select book_session_web($1) id`, [s])).id;
+  await as(null);
+  const proofs = (await db.query(`select status from booking_payment_proofs where booking_id = $1`, [revived])).rows.map((r) => r.status);
+  console.assert(revived === bookingA && proofs.join() === "replaced", `booking dihidupkan lagi membawa bukti lama ${JSON.stringify(proofs)}`);
+  // Kartu Participants publik: nama depan saja, ikut aturan kuota (booking lewat batas → tidak tampil).
+  await db.exec(`set role anon`);
+  const people = (await db.query(`select first_name from public_session_people('web-booking')`)).rows.map((r) => r.first_name);
+  await db.exec(`reset role`);
+  // wb-a dihidupkan lagi setelah wb-b booking → urutan daftar: wb-b dulu.
+  console.assert(people.join() === "wb-b,wb-a", `public_session_people ${JSON.stringify(people)}`);
+  await db.query(`update sessions set book_via_kuy = true where id = $1`, [s]);
+  console.assert((await db.query(`select * from public_session_people('web-booking')`)).rows.length === 0, "peserta sesi Kuyy tampil publik");
+  await db.query(`update sessions set book_via_kuy = false where id = $1`, [s]);
+  await db.query(`update sessions set visibility = 'members' where id = $1`, [s]);
+  console.assert((await db.query(`select * from public_session_people('web-booking')`)).rows.length === 0, "peserta sesi khusus member tampil publik");
+  // Deskripsi maks. 5.000 karakter (20261203060000).
+  await db.query(`update sessions set description = repeat('x', 5000) where id = $1`, [s]);
+  const tooLong = await db.query(`update sessions set description = repeat('x', 5001) where id = $1`, [s]).then(() => false, () => true);
+  console.assert(tooLong, "deskripsi > 5000 karakter diterima");
+  const tripTooLong = await db.query(`insert into trips (slug, title, description, area, starts_on, ends_on) values ('trip-long', 'T', repeat('x', 5001), 'Bali', current_date, current_date)`).then(() => false, () => true);
+  console.assert(tripTooLong, "deskripsi trip > 5000 karakter diterima");
+  console.log("✓ booking web: lewat batas bayar tidak dihitung kuota, belum lunas tidak bisa check-in mandiri, booking ulang mulai bersih");
 }

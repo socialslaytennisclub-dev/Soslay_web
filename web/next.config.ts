@@ -31,6 +31,9 @@ const nextConfig: NextConfig = {
     return [
       // Ikon tas belanja di navbar → keranjang ada di tab Order member area.
       { source: "/keranjang", destination: "/akun/order", permanent: false },
+      // Kategori Social jadi Padel Social: halaman lama /activity/social → /activity/padel.
+      // Sementara (307) sampai segmen padel sudah pasti.
+      { source: "/activity/social", destination: "/activity/padel", permanent: false },
       // Link lama filter /activity?type=… → halaman per tipe (/activity statis, tidak membaca query).
       ...Object.entries(ACTIVITY_PATHS).map(([type, path]) => ({
         source: "/activity",

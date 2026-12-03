@@ -7,7 +7,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { discardUploads, uploadPublicImage } from "../../storage";
 import { canonicalTshirtFit, fitSkuPart, hasFitVariants, TSHIRT_CATEGORY, TSHIRT_FITS } from "@/lib/product-fit";
 import { planVariantSync, type ExistingVariant } from "@/lib/product-variants";
-import { isKnownCity, isVenueTimezone, VENUE_FACILITIES, VENUE_SURFACES } from "@/lib/venue-options";
+import { isKnownCity, isVenueSport, isVenueTimezone, VENUE_FACILITIES, VENUE_SURFACES } from "@/lib/venue-options";
 import { monthKey } from "../time";
 import type { ProductForm, VenueForm } from "../types";
 import { audit, done, fail, PUBLIC_SESSION_PATHS, refreshPaths, requireEditor, type ActionResult } from "./common";
@@ -202,6 +202,7 @@ function validateVenue(v: VenueForm): string | null {
   if (!v.name.trim()) return "Nama venue wajib diisi.";
   if (!isKnownCity(v.city)) return "Pilih kota dari daftar.";
   if (!isVenueTimezone(v.timezone)) return "Pilih zona waktu.";
+  if (!isVenueSport(v.sport)) return "Pilih tipe olahraga.";
   if (!v.type.trim()) return "Pilih tipe court.";
   if (v.courtColor.trim().length > 60) return "Warna court maksimal 60 karakter.";
   if (!v.address.trim()) return "Alamat lengkap wajib diisi.";
@@ -217,9 +218,11 @@ function validateVenue(v: VenueForm): string | null {
   return null;
 }
 
-export async function saveVenue(input: VenueForm): Promise<ActionResult> {
+export async function saveVenue(form: VenueForm): Promise<ActionResult> {
   const auth = await requireEditor("venues");
   if ("error" in auth) return fail(auth.error);
+  // Tab admin yang dibuka sebelum fitur tipe olahraga tidak mengirim `sport` → anggap tennis.
+  const input = { ...form, sport: form.sport ?? "tennis" };
   const invalid = validateVenue(input);
   if (invalid) return fail(invalid);
 
@@ -228,6 +231,7 @@ export async function saveVenue(input: VenueForm): Promise<ActionResult> {
     name: input.name.trim(),
     city: input.city,
     area: input.area.trim() || null,
+    sport: input.sport,
     venue_type: input.type.trim() || null,
     address: input.address.trim() || null,
     maps_url: input.mapsUrl.trim() || null,
@@ -245,14 +249,20 @@ export async function saveVenue(input: VenueForm): Promise<ActionResult> {
     show_on_homepage: input.homepage,
   };
 
-  let slug = input.slug;
-  if (input.id) {
-    const { error } = await supabase.from("venues").update(row).eq("id", input.id);
-    if (error) return fail(`Gagal menyimpan: ${error.message}`);
-  } else {
-    slug = slugify(input.name);
-    const { error } = await supabase.from("venues").insert({ ...row, slug, sort_order: 50 });
-    if (error) return fail(error.code === "23505" ? "Sudah ada venue dengan nama ini." : `Gagal membuat venue: ${error.message}`);
+  const slug = input.id ? input.slug : slugify(input.name);
+  const write = (values: Partial<typeof row>) =>
+    input.id ? supabase.from("venues").update(values).eq("id", input.id) : supabase.from("venues").insert({ ...values, slug, sort_order: 50 });
+  let { error } = await write(row);
+  // Kolom sport belum ada (migrasi 20261203070000_venue_sport.sql belum dijalankan): venue tennis tetap tersimpan.
+  if (error && /\bsport\b/.test(error.message) && (error.code === "PGRST204" || error.code === "42703")) {
+    if (input.sport !== "tennis") return fail("Tipe olahraga Padel belum bisa disimpan — jalankan migrasi 20261203070000_venue_sport.sql di Supabase. Kalau sudah, muat ulang schema cache (SQL: NOTIFY pgrst, 'reload schema';) lalu simpan lagi.");
+    const withoutSport: Partial<typeof row> = { ...row };
+    delete withoutSport.sport;
+    ({ error } = await write(withoutSport));
+  }
+  if (error) {
+    if (input.id) return fail(`Gagal menyimpan: ${error.message}`);
+    return fail(error.code === "23505" ? "Sudah ada venue dengan nama ini." : `Gagal membuat venue: ${error.message}`);
   }
   await audit(auth.userId, `${input.id ? "mengubah" : "menambah"} venue ${row.name}`, "venue", slug);
   refreshVenues(slug);

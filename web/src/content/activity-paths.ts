@@ -8,5 +8,6 @@ export const ACTIVITY_PATHS = {
   "match-day": "event",
   "tennis-escape": "escape",
   "beginner-coaching": "coaching",
-  social: "social",
+  // Slug DB tetap "social" (FK sessions.type_slug); halamannya /activity/padel — /activity/social di-redirect di next.config.
+  social: "padel",
 } as const;

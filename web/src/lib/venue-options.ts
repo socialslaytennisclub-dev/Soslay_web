@@ -20,6 +20,21 @@ export const VENUE_FACILITIES = ["Parkir", "Toilet", "Shower", "Kantin", "Mushol
 /** Tipe court (chip "Tipe court"). */
 export const VENUE_TYPES = ["Indoor", "Outdoor", "Rooftop", "Premium", "Tropical"] as const;
 
+/** Tipe olahraga venue (chip "Tipe olahraga") — nilai = kolom venues.sport. */
+export const VENUE_SPORTS = [
+  { value: "tennis", label: "Tennis" },
+  { value: "padel", label: "Padel" },
+] as const;
+
+export type VenueSport = (typeof VENUE_SPORTS)[number]["value"];
+
+export const isVenueSport = (value: string): value is VenueSport => VENUE_SPORTS.some((s) => s.value === value);
+
+export const venueSportLabel = (sport: VenueSport) => VENUE_SPORTS.find((s) => s.value === sport)!.label;
+
+/** Nilai kolom sport dari database → tipe olahraga (data lama / kosong = tennis). */
+export const toVenueSport = (value: string | null | undefined): VenueSport => (value && isVenueSport(value) ? value : "tennis");
+
 /** Jumlah lapangan yang bisa dipilih di dropdown. */
 export const MAX_COURTS = 20;
 

@@ -9,6 +9,7 @@ import { formatRupiahPlain, LEVEL_LABEL } from "@/lib/admin-labels";
 import { cx } from "@/lib/cx";
 import { TRIP_TYPE } from "@/lib/trips";
 import { shrinkImage } from "@/lib/image-resize";
+import { SESSION_DESCRIPTION_MAX } from "@/lib/session-limits";
 import { isSessionEnded, participantRemoveLock, participantsLockReason } from "@/lib/session-lock";
 import { memberInviteWaLink } from "@/lib/wa-invite";
 import { clearParticipants, removeParticipants } from "@/server/admin/actions/play";
@@ -18,6 +19,7 @@ import { effectivePodiumBonus, LEGACY_PODIUM_BONUS } from "@/lib/standings";
 import { KUDOS_TOP_DAYS } from "@/lib/kudos";
 import type { MemberChoice, SessionDetail, SessionHost, SessionParticipant, TennisLevel } from "@/server/admin/types";
 import { FormCard, MultiChips, TextArea, Toggle } from "../ui/AdminForm";
+import { WebPayments } from "./WebPayments";
 import { AdminIcon } from "../ui/AdminIcon";
 import { AdminButton, Badge, desktopOnlyClass, MemberAvatar, MobileCard, MobileCardList, PickerInput } from "../ui/AdminUI";
 import { CrewDrawer } from "./CrewDrawer";
@@ -102,6 +104,7 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
   const [levels, setLevels] = useState<TennisLevel[]>(session.recommendedLevels);
   const [waitlist, setWaitlist] = useState(session.waitlistEnabled);
   const [membersOnly, setMembersOnly] = useState(session.membersOnly);
+  const [bookViaKuy, setBookViaKuy] = useState(session.bookViaKuy);
   const [status, setStatus] = useState<string>(session.displayStatus === "scheduled" ? "scheduled" : session.displayStatus === "completed" ? "published" : session.status);
   const [visibility, setVisibility] = useState(session.visibility);
   const until = session.visibleUntil ?? session.startsAt;
@@ -149,14 +152,14 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
     if (!(Number(price) >= 0) || price === "") e.price = "Isi harga (0 untuk gratis).";
     if (!(Number(capacity) > 0)) e.capacity = "Kapasitas minimal 1.";
     if (mode === "edit" && Number(capacity) < session.booked) e.capacity = `Sudah ada ${session.booked} peserta terdaftar.`;
-    if (kuyUrl.trim() && !/^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(kuyUrl.trim())) e.kuy = "Link tidak valid — contoh: https://kuyy.id/…";
+    if (bookViaKuy && kuyUrl.trim() && !/^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(kuyUrl.trim())) e.kuy = "Link tidak valid — contoh: https://kuyy.id/…";
     if (play.matchFormat !== "none") {
       if (!(Number(play.courtCount) >= 1 && Number(play.courtCount) <= 12)) e.play = "Jumlah court 1–12.";
       else if (!(Number(play.roundCount) >= 1 && Number(play.roundCount) <= 40)) e.play = "Jumlah ronde 1–40.";
       else if (hasTargetTotal(play.matchFormat) && !(Number(play.targetPoints) >= 1)) e.play = "Isi target poin.";
     }
     return e;
-  }, [title, date, startsAt, endsAt, price, capacity, mode, session.booked, play, kuyUrl]);
+  }, [title, date, startsAt, endsAt, price, capacity, mode, session.booked, play, kuyUrl, bookViaKuy]);
   const err = (key: string) => (tried ? errors[key] : undefined);
 
   const registered = session.participants.filter((p) => p.status !== "waitlisted");
@@ -188,6 +191,7 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
       levels,
       waitlist,
       membersOnly,
+      bookViaKuy,
       status: (publish ? "published" : status) as SessionInput["status"],
       visibility,
       visibleUntil,
@@ -576,7 +580,7 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
               </div>
             </fieldset>
 
-            <TextArea label="Deskripsi" value={description} onChange={setDescription} maxLength={500} />
+            <TextArea label="Deskripsi" value={description} onChange={setDescription} maxLength={SESSION_DESCRIPTION_MAX} rows={8} />
 
             <div className={styles.field}>
               <span className={styles.label}>Foto cover *</span>
@@ -735,31 +739,47 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
             <MultiChips label="Level yang disarankan" options={LEVELS} values={levels} onChange={setLevels} />
             <Toggle label="Aktifkan waitlist" hint="Member otomatis masuk saat ada slot kosong" checked={waitlist} onChange={setWaitlist} />
             <Toggle label="Hanya untuk member" hint="Non-member tidak bisa booking sesi ini" checked={membersOnly} onChange={setMembersOnly} />
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="kuy-url">
-                Link booking Kuy
-              </label>
-              <span className={cx(styles.affix, err("kuy") && styles.invalid)}>
-                <AdminIcon name="link-simple" size={16} />
-                <input id="kuy-url" inputMode="url" value={kuyUrl} onChange={(e) => setKuyUrl(e.target.value)} placeholder="https://kuyy.id/…" />
-                {kuyUrl.trim() && (
-                  <>
-                    <button type="button" className={styles.iconButton} onClick={copyKuy} aria-label="Salin link">
-                      <AdminIcon name={copied ? "check-bold" : "copy"} size={16} />
-                    </button>
-                    <a className={styles.iconButton} href={/^https?:\/\//i.test(kuyUrl.trim()) ? kuyUrl.trim() : `https://${kuyUrl.trim()}`} target="_blank" rel="noopener noreferrer" aria-label="Buka link di tab baru">
-                      <AdminIcon name="arrow-up-right" size={16} />
-                    </a>
-                  </>
+            <Toggle
+              label="Booking via Kuyy"
+              hint={
+                bookViaKuy
+                  ? "Member booking di Kuyy lewat link event di bawah"
+                  : "Mati: member booking & bayar transfer langsung di website Soslay — verifikasi bukti di kartu Pembayaran booking website"
+              }
+              checked={bookViaKuy}
+              onChange={setBookViaKuy}
+            />
+            {bookViaKuy && (
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor="kuy-url">
+                  Link booking Kuy
+                </label>
+                <span className={cx(styles.affix, err("kuy") && styles.invalid)}>
+                  <AdminIcon name="link-simple" size={16} />
+                  <input id="kuy-url" inputMode="url" value={kuyUrl} onChange={(e) => setKuyUrl(e.target.value)} placeholder="https://kuyy.id/…" />
+                  {kuyUrl.trim() && (
+                    <>
+                      <button type="button" className={styles.iconButton} onClick={copyKuy} aria-label="Salin link">
+                        <AdminIcon name={copied ? "check-bold" : "copy"} size={16} />
+                      </button>
+                      <a className={styles.iconButton} href={/^https?:\/\//i.test(kuyUrl.trim()) ? kuyUrl.trim() : `https://${kuyUrl.trim()}`} target="_blank" rel="noopener noreferrer" aria-label="Buka link di tab baru">
+                        <AdminIcon name="arrow-up-right" size={16} />
+                      </a>
+                    </>
+                  )}
+                </span>
+                {err("kuy") ? (
+                  <span className={styles.error}>{err("kuy")}</span>
+                ) : (
+                  <span className={styles.muted}>Tombol &quot;Booking&quot; di website membuka link ini. Kosong = halaman Social Slay di Kuyy (kuyy.id/users/socialslay).</span>
                 )}
-              </span>
-              {err("kuy") ? (
-                <span className={styles.error}>{err("kuy")}</span>
-              ) : (
-                <span className={styles.muted}>Tombol &quot;Booking&quot; di website membuka link ini. Kosong = halaman Social Slay di Kuyy (kuyy.id/users/socialslay).</span>
-              )}
-            </div>
+              </div>
+            )}
           </FormCard>
+
+          {/* Booking web aktif (tersimpan atau baru dimatikan di form), atau masih ada booking web belum lunas
+              setelah toggle dinyalakan lagi → status transfer & verifikasi bukti. */}
+          {mode === "edit" && (!bookViaKuy || !session.bookViaKuy || session.webPaymentsOpen > 0) && <WebPayments sessionId={session.id} rows={session.webPayments} />}
 
           {mode === "edit" && (
             <FormCard
