@@ -18,6 +18,7 @@ import { loadKudosTop } from "../member/kudos";
 import type { KudosTop } from "@/lib/kudos";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { loadSessionReviews } from "./session-reviews";
+import { loadWebPayments, type WebPaymentRow } from "./web-payments";
 
 /**
  * Data Activities (tabel sessions + session_fill). Sama seperti repo.ts: data demo sampai
@@ -128,6 +129,27 @@ function demoLineup(sessionId: string, participants: SessionParticipant[], play:
   });
 }
 
+/** Mode demo: contoh pembayaran booking website (tampil saat toggle "Booking via Kuyy" dimatikan di editor). */
+function demoWebPayments(price: number, now: Date): WebPaymentRow[] {
+  const t = now.getTime();
+  return [
+    {
+      bookingId: "demo-wb-1",
+      memberName: "Nadia Putri",
+      memberCode: "SOS 0102 2610",
+      total: price + 217,
+      uniqueCode: 217,
+      payDeadline: new Date(t + 20 * 3600_000).toISOString(),
+      rejections: 0,
+      createdAt: new Date(t - 4 * 3600_000).toISOString(),
+      stage: "awaiting_verification",
+      proof: { id: "demo-proof", fileName: "bukti-bca.jpg", mime: "image/jpeg", senderName: "Nadia Putri", senderBank: "BCA", amount: price + 217, transferDate: new Date(t).toISOString().slice(0, 10), note: null, uploadedAt: new Date(t - 3600_000).toISOString() },
+    },
+    { bookingId: "demo-wb-2", memberName: "Raka Wibowo", memberCode: "SOS 0233 2611", total: price + 58, uniqueCode: 58, payDeadline: new Date(t + 9 * 3600_000).toISOString(), rejections: 0, createdAt: new Date(t - 15 * 3600_000).toISOString(), stage: "awaiting_payment", proof: null },
+    { bookingId: "demo-wb-3", memberName: "Sinta Maharani", memberCode: "SOS 0311 2611", total: price + 731, uniqueCode: 731, payDeadline: null, rejections: 0, createdAt: new Date(t - 30 * 3600_000).toISOString(), stage: "paid", proof: null },
+  ];
+}
+
 const CREW_POOL = ["Rara Anindya", "Bima Pratama", "Lia Oktaviani", "Gilang Hermawan", "Putri Saraswati"];
 
 export async function getSession(id: string): Promise<SessionDetail | null> {
@@ -162,7 +184,7 @@ export async function getSession(id: string): Promise<SessionDetail | null> {
     });
   const finished = isFinished(s, new Date());
   const client = d.live ? await createSupabaseServerClient() : null;
-  const [{ play, roster, hosts, matches, photos }, ratedAll, reviewRows, kudosRows, kudosTop] = await Promise.all([
+  const [{ play, roster, hosts, matches, photos }, ratedAll, reviewRows, kudosRows, kudosTop, webPayments] = await Promise.all([
     loadSessionPlay(s, d.live),
     // Penilaian level oleh host (beta): rata-rata NTRP per member → bobot acak line-up. Dimuat paralel;
     // dipakai hanya untuk format ber-line-up (dicek di bawah).
@@ -170,6 +192,7 @@ export async function getSession(id: string): Promise<SessionDetail | null> {
     loadSessionReviews(s.id, d.live && finished),
     loadSessionKudosAdmin(s.id, d.live && finished),
     client ? loadKudosTop(client, s.id) : new Map<string, KudosTop>(),
+    d.live ? loadWebPayments(s.id, d.memberById) : demoWebPayments(s.price, d.now),
   ]);
   const ratedLevels = usesLineup(play.matchFormat) ? ratedAll : new Map<string, number>();
   const hostIds = new Set(hosts.filter((h) => h.role === "host").map((h) => h.memberId));
@@ -197,6 +220,8 @@ export async function getSession(id: string): Promise<SessionDetail | null> {
     visibleUntil: s.visibleUntil?.toISOString() ?? null,
     waitlistEnabled: s.waitlistEnabled,
     membersOnly: s.membersOnly,
+    bookViaKuy: s.bookViaKuy ?? true,
+    webPayments,
     showOnHomepage: s.showOnHomepage,
     recommendedLevels: s.recommendedLevels,
     repeatWeekly: s.repeatWeekly,
@@ -244,6 +269,9 @@ export async function getSessionDraft(fromId?: string): Promise<SessionDetail> {
       title: `${source.title} (salinan)`,
       // Tiap event Kuyy punya link sendiri — jangan ikut tersalin ke sesi baru.
       kuyUrl: "",
+      // Duplikat selalu mulai dari default "Booking via Kuyy" aktif; admin mematikannya sendiri bila perlu.
+      bookViaKuy: true,
+      webPayments: [],
       startsAt: shift(source.startsAt),
       endsAt: shift(source.endsAt),
       status: "draft",
@@ -303,6 +331,8 @@ export async function getSessionDraft(fromId?: string): Promise<SessionDetail> {
     visibleUntil: null,
     waitlistEnabled: true,
     membersOnly: false,
+    bookViaKuy: true,
+    webPayments: [],
     showOnHomepage: false,
     recommendedLevels: [],
     repeatWeekly: false,

@@ -19,6 +19,7 @@ import { loadSessionKudos } from "./kudos";
 import { getMyRatingQueue } from "./player-rating";
 import { getMemberSession } from "./user";
 import { KUYY_PROFILE_URL } from "@/lib/kuyy";
+import { DEMO_HOST_NAMES, DEMO_HOST_SLUG, DEMO_HOST_TARGET, demoHostState } from "./demo-host";
 
 /**
  * Detail sesi untuk peserta (Figma UIF-06 · Activity Detail): info sesi, e-ticket + QR,
@@ -72,7 +73,7 @@ export type MemberSessionDetail = {
   levels: string[];
   /** null = host yang tidak ikut main (tanpa booking) — tanpa e-ticket & info pendaftaran. */
   ticket: { code: string; qrSvg: string; holder: string; type: string; status: "registered" | "attended"; /** null = belum check-in / waktunya tidak tercatat. */ checkedInAt: string | null } | null;
-  registration: { sourceLabel: string; paid: boolean; amount: number; orderId: string | null; registeredAt: string; kuyUrl: string | null } | null;
+  registration: { sourceLabel: string; paid: boolean; amount: number; orderId: string | null; registeredAt: string; kuyUrl: string | null; /** Booking langsung di website (bayar transfer, halaman /bayar). */ viaWeb?: boolean } | null;
   people: DetailPerson[];
   matches: DetailMatch[];
   standings: DetailStanding[];
@@ -365,8 +366,10 @@ export const getMySessionDetail = cache(async (slug: string): Promise<MemberSess
     },
     capacity: session.capacity,
     levels: (session.recommended_levels ?? []).map((l) => LEVEL_LABEL[l]),
+    // Booking website yang belum lunas: tanpa e-ticket / QR / check-in mandiri sampai pembayaran diverifikasi
+    // (Info Pendaftaran menampilkan tombol bayar).
     ticket:
-      booking && qr
+      booking && qr && !(booking.source === "website" && booking.payment_status !== "paid")
         ? {
             code: bookingCode(booking.id as string, start.date),
             qrSvg: qr,
@@ -383,7 +386,8 @@ export const getMySessionDetail = cache(async (slug: string): Promise<MemberSess
           amount: mine?.amount || (booking.amount as number) || 0,
           orderId: mine?.kuy_reg_no && !mine.kuy_reg_no.startsWith("ROW") && !mine.kuy_reg_no.startsWith("ADM") ? mine.kuy_reg_no : null,
           registeredAt: booking.created_at as string,
-          kuyUrl: session.kuy_booking_url,
+          kuyUrl: booking.source === "website" ? null : session.kuy_booking_url,
+          viaWeb: booking.source === "website",
         }
       : null,
     people,
@@ -454,6 +458,7 @@ export const getMySessionDetail = cache(async (slug: string): Promise<MemberSess
 
 /** Mode demo (tanpa Supabase): detail dari sesi contoh di content/member. */
 async function demoDetail(slug: string): Promise<MemberSessionDetail | null> {
+  if (slug === DEMO_HOST_SLUG) return demoHostDetail();
   const s = memberSessions.find((x) => x.slug === slug);
   if (!s) return null;
   const offset = cityOffset(s.city);
@@ -509,6 +514,74 @@ async function demoDetail(slug: string): Promise<MemberSessionDetail | null> {
             now,
           )
         : null,
+    myPoints: [],
+    demo: true,
+    fetchedAt: now,
+  };
+}
+
+/** Mode demo: activity live yang kamu host & ikut main (Panel Host bisa dicoba; state di demo-host.ts). */
+async function demoHostDetail(): Promise<MemberSessionDetail> {
+  const st = demoHostState();
+  const now = Date.now();
+  const startsAt = new Date(st.startedAt).toISOString();
+  const endsAt = new Date(st.startedAt + 3 * 3600_000).toISOString();
+  const start = localParts(startsAt, "Jakarta");
+  const end = localParts(endsAt, "Jakarta");
+  const names = new Map(DEMO_HOST_NAMES.map((n, i) => [String(i), n]));
+  const myIds = new Set(["0"]);
+  const side = (m: MatchRow): DetailMatch["mySide"] => (myIds.has(m.a1) || myIds.has(m.a2) ? "a" : myIds.has(m.b1) || myIds.has(m.b2) ? "b" : null);
+  const ended = st.endedAt !== null;
+  return {
+    id: DEMO_HOST_SLUG,
+    slug: DEMO_HOST_SLUG,
+    title: "Americano Night (demo host)",
+    description: "Contoh activity live untuk mencoba Panel Host: input skor, lanjut ronde, urungkan skor, akhiri activity.",
+    typeLabel: "Mabar Session",
+    city: "Jakarta",
+    date: start.date,
+    start: start.time,
+    end: end.time,
+    startsAt,
+    endsAt,
+    closesAt: new Date(sessionClosesAt(endsAt)).toISOString(),
+    checkInAt: checkInOpensAt(startsAt, null),
+    phase: ended ? "done" : "live",
+    venue: { name: "AYANA Midplaza Jakarta", address: "Jakarta", mapsUrl: null },
+    format: { label: "Americano Doubles", targetPoints: DEMO_HOST_TARGET, courts: 2, rounds: 7, lineup: true, leaderboardMode: "points", attendancePoints: 50, podiumBonus: [...DEFAULT_PODIUM_BONUS] },
+    capacity: 8,
+    levels: ["Beginner", "Intermediate"],
+    ticket: { code: bookingCode("d3a0b0c7", start.date), qrSvg: await qrSvg("soslay:booking:demo-host"), holder: DEMO_HOST_NAMES[0], type: "Player", status: "attended", checkedInAt: startsAt },
+    registration: { sourceLabel: "Dibayar via Kuyy", paid: true, amount: 150_000, orderId: "U1", registeredAt: new Date(st.startedAt - 7 * 86_400_000).toISOString(), kuyUrl: KUYY_PROFILE_URL },
+    people: DEMO_HOST_NAMES.map((name, i) => ({ id: String(i), name, level: ["Intermediate", "Advanced", "Beginner"][i % 3], source: i % 2 ? "Kuy" : "Website", me: i === 0, checkedIn: true, member: true })),
+    matches: st.matches.map((m) => ({
+      id: m.id,
+      round: m.round_no,
+      court: m.court_no,
+      a: [m.a1, m.a2].map((id) => names.get(id) ?? "Pemain"),
+      b: [m.b1, m.b2].map((id) => names.get(id) ?? "Pemain"),
+      playerIds: [m.a1, m.a2, m.b1, m.b2],
+      scoreA: m.score_a,
+      scoreB: m.score_b,
+      mySide: side(m),
+    })),
+    standings: standingsOf(st.matches, names, myIds, "points"),
+    showLeaderboard: true,
+    currentRound: st.currentRound,
+    startedRounds: [...st.startedRounds],
+    isHost: true,
+    canReview: false,
+    plays: true,
+    canScore: !ended,
+    liveStarted: true,
+    ended: ended ? { at: new Date(st.endedAt!).toISOString(), byMe: true, auto: false } : null,
+    photos: null,
+    myReview: null,
+    reviews: [],
+    reviewUntil: new Date(sessionClosesAt(endsAt) + REVIEW_WINDOW_MS).toISOString(),
+    reviewPoints: DEFAULT_REVIEW_POINTS,
+    ratePending: 0,
+    kudos: null,
     myPoints: [],
     demo: true,
     fetchedAt: now,

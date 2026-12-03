@@ -66,6 +66,8 @@ async function createWithParticipants(input: ImportActivityInput, importParticip
       levels: [],
       waitlist: false,
       membersOnly: false,
+      // Activity dari event Kuyy → booking tetap lewat Kuyy.
+      bookViaKuy: true,
       visibility: "public",
       visibleUntil: "",
       homepage: false,

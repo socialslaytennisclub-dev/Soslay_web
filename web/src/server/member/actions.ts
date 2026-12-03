@@ -17,6 +17,7 @@ import { FORMAT, FREQUENCY, GENDER, HAND, toEnum } from "./profile";
 import type { MemberAddress } from "../shop/types";
 import { notifyAdminOrder } from "../shop/notify";
 import { provinceOf } from "@/content/wilayah";
+import { DEMO_HOST_SLUG, demoClearScore, demoEndActivity, demoSaveScore, demoStartRound } from "./demo-host";
 
 const AVATAR_BUCKET = "avatars";
 
@@ -116,11 +117,19 @@ export async function uploadMyAvatar(formData: FormData): Promise<{ ok: true; ur
 
 export type HostScoreResult = { ok: true } | { ok: false; error: string };
 
+/** Mode demo (tanpa Supabase): Panel Host di /akun/aktivitas/demo-host-live memakai state di memori. */
+function demoResult(error: string | null): HostScoreResult {
+  if (error) return { ok: false, error };
+  revalidatePath(`/akun/aktivitas/${DEMO_HOST_SLUG}`, "layout");
+  return { ok: true };
+}
+
 /**
  * Host sesi menginput skor court dari member web. Hak host & total poin = target divalidasi
  * di database (RPC `save_match_score`: hanya admin / host aktif sesi itu).
  */
 export async function submitHostScore(matchId: string, scoreA: number, scoreB: number): Promise<HostScoreResult> {
+  if (!isSupabaseConfigured) return demoResult(demoSaveScore(matchId, scoreA, scoreB));
   const supabase = await createSupabaseServerClient("member");
   const { error } = await supabase.rpc("save_match_score", { p_match: matchId, p_score_a: scoreA, p_score_b: scoreB });
   if (error) {
@@ -136,6 +145,7 @@ export async function submitHostScore(matchId: string, scoreA: number, scoreB: n
 
 /** "Lanjut ke Ronde N" dari Panel Host: hanya ronde tepat setelah ronde live (berurutan); hak host dicek di database. */
 export async function startHostRound(sessionId: string, round: number): Promise<HostScoreResult> {
+  if (!isSupabaseConfigured) return demoResult(demoStartRound(round));
   const supabase = await createSupabaseServerClient("member");
   const { error } = await supabase.rpc("start_session_round", { p_session: sessionId, p_round: round });
   if (error) {
@@ -181,6 +191,7 @@ export async function saveHostLineup(sessionId: string, fromRound: number, match
 
 /** "Akhiri Activity" (HL-5a): skor terkunci, bonus juara dibagikan (database). */
 export async function endHostActivity(sessionId: string): Promise<HostScoreResult> {
+  if (!isSupabaseConfigured) return demoResult(demoEndActivity());
   const supabase = await createSupabaseServerClient("member");
   const { error } = await supabase.rpc("end_session_activity", { p_session: sessionId });
   return error ? { ok: false, error: hostError(error.message, "Activity gagal diakhiri. Coba lagi.") } : { ok: true };
@@ -230,6 +241,7 @@ export async function submitSessionReview(sessionId: string, input: ReviewInput)
 
 /** "Urungkan" dari Panel Host: kosongkan skor match (hak host dicek di database). */
 export async function clearHostScore(matchId: string): Promise<HostScoreResult> {
+  if (!isSupabaseConfigured) return demoResult(demoClearScore(matchId));
   const supabase = await createSupabaseServerClient("member");
   const { error } = await supabase.rpc("clear_match_score", { p_match: matchId });
   if (error) return { ok: false, error: /Hanya admin atau host/.test(error.message) ? "Hanya host sesi ini yang bisa mengubah skor." : /terkunci/.test(error.message) ? "Sesi sudah diakhiri — skor terkunci." : "Gagal mengurungkan skor. Coba lagi." };

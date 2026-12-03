@@ -294,13 +294,18 @@ console.log(`✓ uji perilaku: member_code ${code}, poin & tier otomatis, protek
   await db.query(`select start_session_round($1, 3::smallint)`, [s]);
   const jumped = await one(`select current_round, started_rounds from sessions where id = $1`, [s]);
   console.assert(jumped.current_round === 3 && jumped.started_rounds.join() === "2,3", `lompat ronde ${JSON.stringify(jumped)}`);
-  // Ronde berurutan (Figma 1284:6086): tidak bisa melompat; skor court terakhir ronde live → ronde berikutnya live.
+  // Lompat ronde (20261203030000): host boleh mulai ronde mana pun yang belum dimainkan — R4 saat R2 live,
+  // R3 jadi Dilewati. Skor court terakhir ronde live → ronde kosong berikutnya live.
   await db.query(`insert into session_matches (session_id, round_no, court_no, a1, a2, b1, b2) values ($1, 4, 1, $2, $3, $4, $5)`, [s, ...ids]);
   await as(null);
   await db.query(`update sessions set current_round = 2, started_rounds = '{1,2}', live_started_at = now() where id = $1`, [s]);
   await as(hostId);
-  const seqHint = await db.query(`select start_session_round($1, 4::smallint)`, [s]).then(() => null, (e) => e.hint);
-  console.assert(seqHint === "round_sequence", `host bisa melompat ke R4 saat R2 live (${seqHint})`);
+  await db.query(`select start_session_round($1, 4::smallint)`, [s]);
+  const leap = await one(`select current_round, started_rounds from sessions where id = $1`, [s]);
+  console.assert(leap.current_round === 4 && leap.started_rounds.join() === "1,2,4", `lompat ke R4 saat R2 live ${JSON.stringify(leap)}`);
+  await as(null);
+  await db.query(`update sessions set current_round = 2, started_rounds = '{1,2}' where id = $1`, [s]);
+  await as(hostId);
   const seqR3 = (await one(`select id from session_matches where session_id = $1 and round_no = 3`, [s])).id;
   const seqR4 = (await one(`select id from session_matches where session_id = $1 and round_no = 4`, [s])).id;
   const seqR2 = (await one(`select id from session_matches where session_id = $1 and round_no = 2`, [s])).id;
@@ -335,6 +340,16 @@ console.log(`✓ uji perilaku: member_code ${code}, poin & tier otomatis, protek
   await db.query(`select start_session_round($1, 3::smallint)`, [s]);
   console.assert((await one(`select current_round from sessions where id = $1`, [s])).current_round === 3, "ronde lama yang dilewati tidak bisa dimulai");
   console.assert((await db.query(`select start_session_round($1, 1::smallint)`, [s]).then(() => null, (e) => e.hint)) === "round_sequence", "ronde lama yang sudah dimainkan bisa dimulai lagi");
+  // R4 ditinggal setengah jalan (dimulai, belum ada skor) → bisa dilanjutkan lagi; ronde yang selesai tidak.
+  await as(null);
+  await db.query(`update session_matches set score_a = null, score_b = null where session_id = $1 and round_no = 4`, [s]);
+  await as(hostId);
+  await db.query(`select start_session_round($1, 4::smallint)`, [s]);
+  console.assert((await one(`select current_round from sessions where id = $1`, [s])).current_round === 4, "ronde setengah jalan tidak bisa dilanjutkan");
+  await db.query(`select start_session_round($1, 3::smallint)`, [s]);
+  // R3 (dulu dilewati) selesai → tidak pindah ke R4 yang sudah dimulai; tetap di R3 (tidak ada ronde kosong lagi).
+  await db.query(`select save_match_score($1, 12::smallint, 9::smallint)`, [seqR3]);
+  console.assert((await one(`select current_round from sessions where id = $1`, [s])).current_round === 3, "auto-advance pindah ke ronde yang sudah dimainkan");
   // Ronde live tanpa current_round: SQL session_live_round = currentRoundOf di lib/rounds.ts, untuk semua
   // kombinasi court berskor / kosong.
   await as(null);

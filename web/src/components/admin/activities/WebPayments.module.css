@@ -1,0 +1,118 @@
+.empty,
+.muted {
+  font-size: 13px;
+  color: var(--admin-muted, #6b6b9a);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid #e6e7f5;
+  border-radius: 12px;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.who,
+.amount {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.who {
+  flex: 1;
+  min-width: 180px;
+}
+
+.amount {
+  align-items: flex-end;
+}
+
+.proof {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #f6f7ff;
+}
+
+.file {
+  font-size: 14px;
+  font-weight: 600;
+  color: #4035de;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.kv dt {
+  color: #6b6b9a;
+}
+
+.kv dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.mismatch {
+  color: #c2410c;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.reject {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+}
+
+.reasons legend {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.reject textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #d6d9ff;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+}

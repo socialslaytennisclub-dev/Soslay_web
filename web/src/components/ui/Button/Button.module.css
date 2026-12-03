@@ -147,3 +147,10 @@
   background: var(--color-navy-900);
   color: var(--color-lime-500);
 }
+
+/* Tombol nonaktif (mis. "Fully booked" di halaman activity). */
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+}

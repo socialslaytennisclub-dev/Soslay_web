@@ -140,7 +140,7 @@ export const getCheckoutContext = cache(async (): Promise<CheckoutContext> => {
 
 // ── Pesanan member ─────────────────────────────────────────────────────────
 
-type ProofRow = {
+export type ProofRow = {
   id: string;
   status: ProofView["status"];
   file_name: string;

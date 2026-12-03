@@ -3,6 +3,7 @@
 import { Lock, Minus, Play, Plus, ShieldCheck, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { stickToBottom } from "@/animations/pin";
 import { useDialog } from "@/hooks/useDialog";
 import { useScoreDraft } from "@/hooks/useScoreDraft";
 import { cx } from "@/lib/cx";
@@ -118,6 +119,18 @@ function HostPanel({
   const courts = matches.filter((m) => m.round === selected);
   const liveCourts = matches.filter((m) => m.round === currentRound);
   const liveUnscored = liveCourts.filter((m) => m.scoreA === null);
+  // Tujuan dialog konfirmasi "Lanjut ke Ronde N?" (ronde live masih ada court tanpa skor).
+  const [jumpTo, setJumpTo] = useState<number | null>(null);
+  // Ronde belum dimulai di antara ronde live dan tujuan → jadi "Dilewati" (chip oranye).
+  const jumpSkips =
+    jumpTo !== null && currentRound !== null ? plan.rounds.filter((r) => r > currentRound && r < jumpTo && isUnstarted(plan.statusOf(r))) : [];
+  const continueTo = (round: number) => {
+    if (liveUnscored.length || plan.rounds.some((r) => currentRound !== null && r > currentRound && r < round && isUnstarted(plan.statusOf(r)))) {
+      setJumpTo(round);
+      setError(null);
+      openNext();
+    } else startRound(round);
+  };
 
   const startRound = (round: number) =>
     startBusy(async () => {
@@ -165,7 +178,7 @@ function HostPanel({
   // Lewat jam selesai tanpa "Akhiri Activity" (phase done) → tidak ada ronde yang "sedang live".
   const status =
     d.phase === "live" && selected === currentRound
-      ? `Ronde ${currentRound} dari ${total} sedang live${plan.skipped.length ? ` · ${roundList(plan.skipped)} belum dimulai` : ""}`
+      ? `Ronde ${currentRound} dari ${total} sedang live`
       : `${d.phase === "done" ? `Jam sesi sudah lewat · Ronde ${selected} dari ${total}` : `Melihat Ronde ${selected}`} · ${roundStatusWord(plan.statusOf(selected))}`;
 
   return (
@@ -260,7 +273,7 @@ function HostPanel({
           nextRound={nextRound}
           busy={busy}
           error={error}
-          onContinue={() => (liveUnscored.length ? openNext() : nextRound !== null && startRound(nextRound))}
+          onContinue={continueTo}
         />
       )}
 
@@ -277,30 +290,41 @@ function HostPanel({
       )}
 
       <dialog ref={nextRef} className={styles.qrDialog} aria-labelledby="next-round-title" onClick={onNextBackdrop}>
-        {nextRound !== null && (
+        {jumpTo !== null && (
           <div className={styles.qrPanel}>
             <header className={styles.qrHead}>
               <div>
-                <h2 id="next-round-title">Lanjut ke Ronde {nextRound}?</h2>
-                <span className={styles.muted}>
-                  Ronde {currentRound} masih {liveUnscored.length} court belum ada skor ({liveUnscored.map((m) => `Court ${m.court}`).join(", ")}).
-                </span>
+                <h2 id="next-round-title">
+                  {jumpTo === nextRound ? "Lanjut ke" : plan.statusOf(jumpTo) === "partial" ? "Lanjutkan" : "Mulai"} Ronde {jumpTo}?
+                </h2>
+                {liveUnscored.length > 0 && (
+                  <span className={styles.muted}>
+                    Ronde {currentRound} masih {liveUnscored.length} court belum ada skor ({liveUnscored.map((m) => `Court ${m.court}`).join(", ")}).
+                  </span>
+                )}
               </div>
               <button type="button" className={styles.qrClose} onClick={closeNext} aria-label="Tutup">
                 <X size={18} />
               </button>
             </header>
-            <p className={styles.small}>
-              Ronde {currentRound} jadi &quot;belum lengkap&quot; (chip oranye). Skornya masih bisa diisi nanti lewat chip R{currentRound} selama activity belum diakhiri.
-            </p>
+            {liveUnscored.length > 0 && (
+              <p className={styles.small}>
+                Ronde {currentRound} jadi &quot;belum lengkap&quot; (chip oranye). Skornya masih bisa diisi nanti lewat chip R{currentRound} selama activity belum diakhiri.
+              </p>
+            )}
+            {jumpSkips.length > 0 && (
+              <p className={styles.small}>
+                {roundList(jumpSkips)} dilewati (chip oranye) — bisa dimulai kapan saja lewat chip-nya selama activity belum diakhiri.
+              </p>
+            )}
             <FormError message={error} />
             <div className={styles.qrActions}>
               <button type="button" className={styles.btnOutline} onClick={closeNext}>
                 Batal
               </button>
-              <button type="button" className={styles.btnLime} onClick={() => startRound(nextRound)} disabled={busy}>
+              <button type="button" className={styles.btnLime} onClick={() => startRound(jumpTo)} disabled={busy}>
                 <Play size={14} aria-hidden fill="currentColor" />
-                {busy ? "Memulai…" : `Ya, lanjut ke R${nextRound}`}
+                {busy ? "Memulai…" : `Ya, ${plan.statusOf(jumpTo) === "partial" ? "lanjutkan" : "mulai"} R${jumpTo}`}
               </button>
             </div>
           </div>
@@ -414,9 +438,10 @@ function FormError({ message }: { message: string | null }) {
 
 /**
  * Bar status ronde yang sedang dilihat (Figma 1284:6086), menempel di bawah layar: ringkasan court + status /
- * aksi. Ronde berjalan berurutan (RoundPlan.after) dan pindah otomatis saat skor court terakhir masuk. Ronde
- * berikutnya dimulai dari bar ronde live ("Lanjut ke Ronde N", juga "Court macet?" bila ada court tanpa skor)
- * atau dari chip ronde itu sendiri ("Mulai Ronde N"). Ronde terakhir lengkap → Akhiri Activity.
+ * aksi. Ronde pindah otomatis ke ronde kosong berikutnya (RoundPlan.after) saat skor court terakhir masuk.
+ * "Lanjut ke Ronde N" di bar ronde live (juga "Court macet?" bila ada court tanpa skor), atau "Mulai Ronde N"
+ * di chip ronde mana pun yang belum dimulai — boleh melompat; ronde di antaranya jadi Dilewati (oranye).
+ * Ronde terakhir lengkap → Akhiri Activity.
  */
 function RoundBar({
   plan,
@@ -435,29 +460,49 @@ function RoundBar({
   nextRound: number | null;
   busy: boolean;
   error: string | null;
-  onContinue: () => void;
+  onContinue: (round: number) => void;
 }) {
+  const barRef = useRef<HTMLDivElement>(null);
+  // Bar menempel di bawah layar: CSS sticky tidak jalan di dalam ScrollSmoother (desktop) → versi JS.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    const id = window.setTimeout(() => {
+      const el = barRef.current;
+      if (el?.parentElement) stop = stickToBottom(el, el.parentElement);
+    }, 0);
+    return () => {
+      window.clearTimeout(id);
+      stop?.();
+    };
+  }, []);
   const status = plan.statusOf(round);
   const unscored = courts.filter((m) => m.scoreA === null).length;
   const stuck = isLive && unscored > 0;
-  const allDone = isLive && !unscored && nextRound === null;
+  // Ronde live lengkap: lanjut ke ronde kosong berikutnya, kalau tidak ada → ronde terlewat yang belum dimainkan.
+  const resumeTo = nextRound ?? plan.next;
+  const allDone = isLive && !unscored && resumeTo === null;
   const summary = isUnstarted(status)
     ? `${courts.length} court belum dimulai`
     : unscored
       ? `${unscored} court belum ada skor`
       : `${courts.length} court selesai`;
-  // Satu tombol mulai: dari ronde live yang lengkap, atau dari chip ronde berikutnya (skor yang kurang ditanyakan dulu).
+  // Satu tombol mulai: "Lanjut" dari ronde live yang lengkap, "Mulai" dari chip ronde mana pun yang belum dimulai,
+  // atau "Lanjutkan" ronde yang ditinggal setengah jalan (court tanpa skor di ronde live & ronde yang terlewat
+  // ditanyakan dulu).
+  const startTarget = isLive ? (!unscored ? resumeTo : null) : isUnstarted(status) || status === "partial" ? round : null;
   const startLabel =
-    isLive && !unscored && nextRound !== null
-      ? `Lanjut ke Ronde ${nextRound}`
-      : !isLive && round === nextRound && isUnstarted(status)
-        ? `Mulai Ronde ${round}`
-        : null;
+    startTarget === null
+      ? null
+      : isLive
+        ? `Lanjut ke Ronde ${startTarget}`
+        : status === "partial"
+          ? `Lanjutkan Ronde ${startTarget}`
+          : `Mulai Ronde ${startTarget}`;
 
   let state: React.ReactNode;
   if (startLabel) {
     state = (
-      <button type="button" className={styles.btnStart} onClick={onContinue} disabled={busy}>
+      <button type="button" className={styles.btnStart} onClick={() => startTarget !== null && onContinue(startTarget)} disabled={busy}>
         <Play size={14} aria-hidden fill="currentColor" />
         {busy ? "Memulai…" : startLabel}
       </button>
@@ -487,7 +532,7 @@ function RoundBar({
   }
 
   return (
-    <div className={styles.roundBar}>
+    <div ref={barRef} className={styles.roundBar}>
       <div className={styles.roundBarMain}>
         <span className={styles.roundBarInfo}>
           <small>{summary}</small>
@@ -496,7 +541,7 @@ function RoundBar({
         {state}
       </div>
       {stuck && nextRound !== null && (
-        <button type="button" className={cx(styles.linkBtn, styles.roundBarLink)} onClick={onContinue} disabled={busy}>
+        <button type="button" className={cx(styles.linkBtn, styles.roundBarLink)} onClick={() => onContinue(nextRound)} disabled={busy}>
           Court macet? Lanjut ke Ronde {nextRound} tanpa menunggu skor →
         </button>
       )}

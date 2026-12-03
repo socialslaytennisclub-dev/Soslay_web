@@ -3,7 +3,7 @@ import { CalendarDays, CalendarPlus, ChartColumn, ChevronDown, ChevronLeft, Chev
 import { Container } from "@/components/ui";
 import { cx } from "@/lib/cx";
 import { CITY_TZ_LABEL, formatAngka, formatJamRange, formatRupiah, formatTanggalISO, formatTanggalPendek } from "@/lib/format";
-import { planRounds, ROUND_STATUS_LABEL, skippedLabel } from "@/lib/rounds";
+import { planRounds, ROUND_STATUS_LABEL } from "@/lib/rounds";
 import { finalRanks, tieRule } from "@/lib/standings";
 import { initials, teamName } from "@/lib/text";
 import type { DetailMatch, MemberSessionDetail } from "@/server/member/session-detail";
@@ -286,7 +286,7 @@ function Registration({ registration: reg, detail: d }: { detail: MemberSessionD
         )}
         {reg.amount > 0 && (
           <div>
-            <dt>Dibayar</dt>
+            <dt>{reg.paid ? "Dibayar" : "Total bayar"}</dt>
             <dd>{formatRupiah(reg.amount)}</dd>
           </div>
         )}
@@ -295,7 +295,17 @@ function Registration({ registration: reg, detail: d }: { detail: MemberSessionD
           <dd>{formatTanggalPendek(reg.registeredAt, d.city, "dateTime")}</dd>
         </div>
       </dl>
-      <p className={styles.small}>Pembayaran diproses di Kuyy · tiket non-refundable.</p>
+      {reg.viaWeb ? (
+        <>
+          <p className={styles.small}>Bayar transfer ke rekening Soslay · tiket non-refundable.</p>
+          <Link className={styles.link} href={`/akun/aktivitas/${d.slug}/bayar`}>
+            {reg.paid ? "Lihat pembayaran" : "Bayar / upload bukti transfer"}
+            <ChevronRight size={14} aria-hidden />
+          </Link>
+        </>
+      ) : (
+        <p className={styles.small}>Pembayaran diproses di Kuyy · tiket non-refundable.</p>
+      )}
       {reg.kuyUrl && (
         <a className={styles.link} href={reg.kuyUrl} target="_blank" rel="noopener noreferrer">
           Lihat pesanan di Kuyy
@@ -597,14 +607,13 @@ function RoundsTab({ detail: d }: { detail: MemberSessionDetail }) {
   const plan = planRounds(d.matches, d.currentRound, d.startedRounds, d.phase);
   const { rounds } = plan;
   const current = d.currentRound ?? rounds[0];
-  const skipped = skippedLabel(plan.skipped);
   // "Kamu rest" hanya untuk yang ikut main — host yang tidak bermain tidak pernah "rest".
   const { plays } = d;
   const label =
     d.phase === "done"
       ? "Semua ronde selesai"
       : d.phase === "live"
-        ? `Ronde ${current} dari ${maxRound(d)} sedang live${skipped ? ` · ${skipped}` : ""}`
+        ? `Ronde ${current} dari ${maxRound(d)} sedang live`
         : `${rounds.length} ronde · mulai ${formatTanggalPendek(d.startsAt, d.city, "time")}`;
 
   return (

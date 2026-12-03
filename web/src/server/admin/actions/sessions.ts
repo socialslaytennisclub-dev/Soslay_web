@@ -34,6 +34,8 @@ export type SessionInput = {
   levels: TennisLevel[];
   waitlist: boolean;
   membersOnly: boolean;
+  /** Toggle "Booking via Kuyy": false = activity dibooking langsung dari website (link Kuy diabaikan). */
+  bookViaKuy: boolean;
   status: "draft" | "published" | "scheduled" | "cancelled";
   visibility: "public" | "members" | "link";
   /** "2026-10-18T07:00" (WIB) atau "". */
@@ -140,7 +142,8 @@ export async function saveSession(input: SessionInput, stay = false): Promise<Ac
 
   const startsAt = wibAt(input.date, input.start);
   const endsAt = wibAt(input.date, input.end);
-  const bookingUrl = normalizeBookingUrl(input.kuyUrl);
+  // Booking via web: input link Kuy disembunyikan di form → isian tidak valid dibuang, bukan ditolak.
+  const bookingUrl = normalizeBookingUrl(input.kuyUrl) ?? (input.bookViaKuy ? null : "");
   if (bookingUrl === null) return { ok: false, error: "Link booking Kuy tidak valid — contoh: https://kuyy.id/…" };
 
   // Activity trip: host & fotografer milik editor trip (berlaku untuk semua activity-nya) — tidak ditulis dari sini.
@@ -180,6 +183,7 @@ export async function saveSession(input: SessionInput, stay = false): Promise<Ac
     recommended_levels: input.levels,
     waitlist_enabled: input.waitlist,
     members_only: input.membersOnly,
+    book_via_kuy: input.bookViaKuy,
     status: scheduled ? "published" : input.status,
     visibility: input.visibility,
     publish_at: publishAt && publishAt.getTime() > Date.now() ? publishAt.toISOString() : null,

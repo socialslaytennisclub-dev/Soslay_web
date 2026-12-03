@@ -25,6 +25,8 @@ type Row = {
   ends_at: string;
   cover_path: string | null;
   kuy_booking_url: string | null;
+  /** Tanpa kolom (migrasi belum dijalankan) → undefined = Booking via Kuyy. */
+  book_via_kuy?: boolean;
   is_featured: boolean;
   show_on_homepage: boolean;
   visible_until: string | null;
@@ -56,22 +58,23 @@ export function localParts(iso: string, city: City) {
  */
 const demoSessions = () => shiftDemoDates(contentSessions);
 
+const SESSION_COLUMNS =
+  "id, slug, title, type_slug, created_at, starts_at, ends_at, cover_path, kuy_booking_url, book_via_kuy, is_featured, show_on_homepage, visible_until, price, capacity, recommended_levels, venues(name, slug, is_active, city, address, cover_path)";
+
 export const getWebsiteSessions = cache(async (): Promise<Session[]> => {
   if (!isSupabaseConfigured) return demoSessions();
 
   const since = new Date(Date.now() - PAST_WINDOW_DAYS * 86_400_000).toISOString();
   const client = createSupabasePublicClient();
-  const [{ data, error }, { data: slots }] = await Promise.all([
-    client
-      .from("sessions")
-      .select("id, slug, title, type_slug, created_at, starts_at, ends_at, cover_path, kuy_booking_url, is_featured, show_on_homepage, visible_until, price, capacity, recommended_levels, venues(name, slug, is_active, city, address, cover_path)")
-      .in("status", ["published", "completed"])
-      .gte("starts_at", since)
-      .order("starts_at")
-      .limit(500),
+  const fetchSessions = (columns: string) =>
+    client.from("sessions").select(columns).in("status", ["published", "completed"]).gte("starts_at", since).order("starts_at").limit(500);
+  const [first, { data: slots }] = await Promise.all([
+    fetchSessions(SESSION_COLUMNS),
     // Sisa slot sesi mendatang (bookings tidak bisa dibaca publik → fungsi SECURITY DEFINER).
     client.rpc("public_session_slots"),
   ]);
+  // Kolom book_via_kuy (migrasi 20261203010000) belum ada → muat tanpa kolom itu (= Booking via Kuyy), bukan jadwal statis.
+  const { data, error } = first.error && /book_via_kuy/.test(first.error.message) ? await fetchSessions(SESSION_COLUMNS.replace(" book_via_kuy,", "")) : first;
   const slotsLeft = new Map(((slots ?? []) as { session_id: string; slots_left: number }[]).map((r) => [r.session_id, r.slots_left]));
   // Database tidak bisa dihubungi → tetap tampilkan jadwal statis, jangan halaman error.
   if (error || !data) {
@@ -103,6 +106,7 @@ export const getWebsiteSessions = cache(async (): Promise<Session[]> => {
         end: end.time,
         image: s.cover_path || s.venues.cover_path || "/images/home/activity-weekly-mabar.webp",
         bookingUrl: s.kuy_booking_url || KUYY_PROFILE_URL,
+        bookViaKuy: s.book_via_kuy,
         featured: s.is_featured || s.show_on_homepage,
         price: s.price,
         capacity: s.capacity,

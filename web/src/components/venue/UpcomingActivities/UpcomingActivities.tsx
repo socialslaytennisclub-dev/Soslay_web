@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Button, Container } from "@/components/ui";
-import { activityTypeLabel, levelLabel, sessionStart, sessionTimeZone, type Session } from "@/content/activity";
+import { activityTypeLabel, levelLabel, sessionBooking, sessionStart, sessionTimeZone, type Session } from "@/content/activity";
 import { venuePage } from "@/content/venues";
 import { formatJamRange, formatTanggal } from "@/lib/format";
 import { blurProps } from "@/lib/image";
@@ -29,6 +29,7 @@ function slotsLabel(slots: number) {
 /** Figma Website v2 375:3711 — Card/Upcoming Activity. */
 function UpcomingCard({ session }: { session: Session }) {
   const time = `${formatTanggal(sessionStart(session), sessionTimeZone(session))} · ${formatJamRange(session.start, session.end, " – ")}`;
+  const booking = sessionBooking(session);
   const level = `${levelLabel(session.levels)}${session.capacity ? ` · ${session.capacity} players` : ""}`;
   return (
     <li className={styles.card}>
@@ -67,9 +68,15 @@ function UpcomingCard({ session }: { session: Session }) {
           ) : (
             <span />
           )}
-          <Button href={session.bookingUrl} variant="arrow" size="sm" target="_blank" rel="noopener noreferrer" aria-label={`Book ${session.title}`}>
-            Booking
-          </Button>
+          {booking.external ? (
+            <Button href={booking.href} variant="arrow" size="sm" target="_blank" rel="noopener noreferrer" aria-label={`Book ${session.title}`}>
+              Booking
+            </Button>
+          ) : (
+            <Button href={booking.href} variant="arrow" size="sm" aria-label={`Book ${session.title}`}>
+              Booking
+            </Button>
+          )}
         </div>
       </div>
     </li>

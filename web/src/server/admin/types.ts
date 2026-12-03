@@ -295,6 +295,10 @@ export type SessionDetail = SessionRow & {
   visibleUntil: string | null;
   waitlistEnabled: boolean;
   membersOnly: boolean;
+  /** true = tombol Booking website ke Kuyy (link Kuy / halaman Social Slay); false = booking langsung di website. */
+  bookViaKuy: boolean;
+  /** Booking langsung di website: status transfer & bukti menunggu verifikasi (kartu "Pembayaran booking website"). */
+  webPayments: import("./web-payments").WebPaymentRow[];
   showOnHomepage: boolean;
   recommendedLevels: TennisLevel[];
   repeatWeekly: boolean;
