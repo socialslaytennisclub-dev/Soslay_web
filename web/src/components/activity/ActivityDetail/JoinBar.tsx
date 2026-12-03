@@ -53,8 +53,9 @@ export function JoinBar({ slug, price, slotsLeft, started, booking }: Props) {
     <div ref={barRef} className={styles.bar}>
       <div className={styles.barInner}>
         <p className={styles.barPrice}>
-          <span>{price > 0 ? "Price per person" : "Free"}</span>
-          {price > 0 && <strong>Rp{rupiah.format(price)}</strong>}
+          {/* "Free" memakai ukuran yang sama dengan nominal harga. */}
+          {price > 0 && <span>Price per person</span>}
+          <strong>{price > 0 ? `Rp${rupiah.format(price)}` : "Free"}</strong>
         </p>
         <div className={styles.barAction}>
           {canJoin && (

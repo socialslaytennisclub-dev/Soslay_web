@@ -57,7 +57,7 @@ export default async function ActivityTypePage({ params }: PageProps<"/activity/
             image={landing.image}
           />
           {"about" in landing && <ActivityAbout id="activity-about-title" {...landing.about} />}
-          <SessionsSection upcoming={upcoming} past={past} />
+          <SessionsSection upcoming={upcoming} past={past} type={landing.type} />
           <InstagramFeed {...feed} />
         </main>
         <Footer />

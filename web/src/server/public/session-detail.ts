@@ -3,7 +3,9 @@ import { cache } from "react";
 import type { Session } from "@/content/activity";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
-import { getWebsiteSessions } from "./sessions";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getMemberSession } from "@/server/member/user";
+import { getMemberOnlySessions, getWebsiteSessions } from "./sessions";
 
 /**
  * Detail satu activity untuk halaman publik /activity/sesi/<slug> (booking langsung di website).
@@ -33,17 +35,24 @@ const DEMO_PEOPLE = ["Cindy", "Faris", "Viandra", "Andre", "Wulan", "Jessica", "
 
 const mapsSearch = (s: Session) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([s.venue.name, s.venue.address].filter(Boolean).join(", "))}`;
 
+/** Deskripsi, link peta & nama peserta satu activity (RLS / fungsi publik menentukan yang terbaca). */
+const loadExtra = (client: SupabaseClient, slug: string) =>
+  Promise.all([
+    client.from("sessions").select("description, venues(maps_url)").eq("slug", slug).maybeSingle<{ description: string | null; venues: { maps_url: string | null } | null }>(),
+    // Fungsi publik (20261203050000) belum ada → error → kartu Participants tanpa nama.
+    client.rpc("public_session_people", { p_slug: slug }),
+  ]);
+
 export const getWebsiteSessionDetail = cache(async (slug: string): Promise<WebsiteSessionDetail | null> => {
   // Deskripsi & peserta dimuat paralel dengan daftar sesi (satu putaran, bukan tiga berurutan).
   const client = isSupabaseConfigured ? createSupabasePublicClient() : null;
-  const extra = client
-    ? Promise.all([
-        client.from("sessions").select("description, venues(maps_url)").eq("slug", slug).maybeSingle<{ description: string | null; venues: { maps_url: string | null } | null }>(),
-        // Fungsi publik (20261203050000) belum ada → error → kartu Participants tanpa nama.
-        client.rpc("public_session_people", { p_slug: slug }),
-      ])
-    : null;
-  const session = (await getWebsiteSessions()).find((s) => s.slug === slug);
+  let extra = client ? loadExtra(client, slug) : null;
+  let session = (await getWebsiteSessions()).find((s) => s.slug === slug);
+  if (!session && client) {
+    // Visibilitas "Member": hanya untuk member yang login — dibaca dengan sesi login (tanpa login → 404).
+    session = (await getMemberOnlySessions()).find((s) => s.slug === slug);
+    if (session) extra = loadExtra((await getMemberSession()).supabase, slug);
+  }
   if (!session) return null;
   if (!extra) {
     const filled = session.capacity !== undefined && session.slotsLeft !== undefined ? session.capacity - session.slotsLeft : 0;

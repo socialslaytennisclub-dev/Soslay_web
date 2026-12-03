@@ -6,6 +6,7 @@ import { CITY_TIMEZONE, cityOf, type City } from "@/lib/format";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { KUYY_PROFILE_URL } from "@/lib/kuyy";
+import { getMemberSession } from "@/server/member/user";
 
 /**
  * Sesi untuk website (Activity, Venue detail). Dengan Supabase: sesi yang dibuat/diubah di
@@ -75,15 +76,50 @@ export const getWebsiteSessions = cache(async (): Promise<Session[]> => {
   ]);
   // Kolom book_via_kuy (migrasi 20261203010000) belum ada → muat tanpa kolom itu (= Booking via Kuyy), bukan jadwal statis.
   const { data, error } = first.error && /book_via_kuy/.test(first.error.message) ? await fetchSessions(SESSION_COLUMNS.replace(" book_via_kuy,", "")) : first;
-  const slotsLeft = new Map(((slots ?? []) as { session_id: string; slots_left: number }[]).map((r) => [r.session_id, r.slots_left]));
   // Database tidak bisa dihubungi → tetap tampilkan jadwal statis, jangan halaman error.
   if (error || !data) {
     console.error("[sessions] gagal memuat dari Supabase:", error?.message);
     return contentSessions;
   }
+  return toWebsiteSessions(data as unknown as Row[], slots as SlotRow[] | null);
+});
 
+/**
+ * Sesi dengan visibilitas "Member" (admin › Publikasi › Visibilitas) — hanya untuk member yang login.
+ * Dibaca dengan sesi login (RLS), jadi halaman publik yang di-cache tetap tanpa sesi ini. Tanpa login → [].
+ */
+export const getMemberOnlySessions = cache(async (): Promise<Session[]> => {
+  if (!isSupabaseConfigured) return [];
+  const { supabase, user } = await getMemberSession();
+  if (!user) return [];
+  const since = new Date(Date.now() - PAST_WINDOW_DAYS * 86_400_000).toISOString();
+  const [{ data, error }, { data: slots }] = await Promise.all([
+    supabase
+      .from("sessions")
+      .select(SESSION_COLUMNS)
+      .eq("visibility", "members")
+      .in("status", ["published", "completed"])
+      // RLS sudah menyaring publish_at untuk member biasa; akun tim admin melihat semua → saring juga di sini.
+      .or(`publish_at.is.null,publish_at.lte.${new Date().toISOString()}`)
+      .gte("starts_at", since)
+      .order("starts_at")
+      .limit(200),
+    supabase.rpc("public_session_slots"),
+  ]);
+  if (error || !data) {
+    if (error) console.error("[sessions] gagal memuat sesi member:", error.message);
+    return [];
+  }
+  return toWebsiteSessions(data as unknown as Row[], slots as SlotRow[] | null);
+});
+
+type SlotRow = { session_id: string; slots_left: number };
+
+/** Baris sesi + sisa slot → Session website (venue tak terbaca, tipe asing, atau lewat "tampil sampai" disaring). */
+function toWebsiteSessions(rows: Row[], slots: SlotRow[] | null): Session[] {
+  const slotsLeft = new Map((slots ?? []).map((r) => [r.session_id, r.slots_left]));
   const now = Date.now();
-  return (data as unknown as Row[]).flatMap((s): Session[] => {
+  return rows.flatMap((s): Session[] => {
     if (!s.venues) {
       // Join venue kosong = venue tidak terbaca publik (RLS) → sesi hilang dari website; catat supaya kelihatan.
       console.warn(`[sessions] sesi ${s.slug} disembunyikan: venue tidak terbaca`);
@@ -115,4 +151,4 @@ export const getWebsiteSessions = cache(async (): Promise<Session[]> => {
       },
     ];
   });
-});
+}
