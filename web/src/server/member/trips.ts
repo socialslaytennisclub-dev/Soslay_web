@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { wibParts } from "@/lib/format";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { bookingMoney, dayLabel, settlementDue, shortDate, todayWib, type BookingMoney, type TripPaymentKind, TRIP_PLACEHOLDER } from "@/lib/trips";
+import { addDays, bookingMoney, dayLabel, settlementDue, shortDate, todayWib, type BookingMoney, type TripPaymentKind, TRIP_PLACEHOLDER } from "@/lib/trips";
 import { demoTrip, demoTripBookings, demoTripRundown } from "@/server/admin/trip-demo";
 import { getMemberSession } from "./user";
 import { whatsappUrl } from "@/content/social";
@@ -52,8 +52,14 @@ type TripDb = {
 };
 type SessionDb = { id: string; slug: string; title: string; starts_at: string; ends_at: string; trip_id: string; trip_order: number | null; cover_path: string | null; venues: { name: string; cover_path: string | null } | null };
 
+/** "Hari ini" untuk trip contoh (mode demo), supaya trip contoh tetap tampil seperti sedang berjalan. */
+const DEMO_TODAY = todayWib(new Date("2026-10-07T10:00:00+07:00"));
+
+/** Banner trip di My Activities hilang setelah lewat sekian hari dari tanggal terakhir trip. */
+const BANNER_DAYS_AFTER_TRIP = 3;
+
 function demoTrips(): MemberTrip[] {
-  const today = todayWib(new Date("2026-10-07T10:00:00+07:00"));
+  const today = DEMO_TODAY;
   // Contoh: paket early bird yang baru DP (Figma DT-1 / MT-2).
   const b = demoTripBookings[2];
   const money = bookingMoney(demoTrip, b.payments, today);
@@ -149,6 +155,15 @@ export const getMyTrips = cache(async (): Promise<MemberTrip[]> => {
     };
   });
 });
+
+/**
+ * Trip untuk banner My Activities: tampil sampai 3 hari setelah trip selesai (trip 28–29 Nov → terakhir
+ * tampil 2 Des). Halaman trip (/akun/trip/[slug]) tetap bisa dibuka lewat getMyTrip.
+ */
+export async function getMyCurrentTrips(): Promise<MemberTrip[]> {
+  const today = isSupabaseConfigured ? todayWib() : DEMO_TODAY;
+  return (await getMyTrips()).filter((t) => today <= addDays(t.endsOn, BANNER_DAYS_AFTER_TRIP));
+}
 
 export async function getMyTrip(slug: string): Promise<MemberTrip | null> {
   return (await getMyTrips()).find((t) => t.slug === slug) ?? null;
