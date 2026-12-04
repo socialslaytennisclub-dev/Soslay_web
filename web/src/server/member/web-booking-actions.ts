@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { sessionPagePath } from "@/content/activity";
 import { PROOF_MAX_BYTES, PROOF_TYPES } from "@/lib/checkout";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { PROOF_BUCKET } from "@/server/shop/orders";
@@ -15,7 +16,7 @@ type Result = { ok: true } | { ok: false; error: string };
 const DEMO_ERROR = "Mode demo: sambungkan Supabase untuk booking.";
 
 function refresh(slug: string) {
-  revalidatePath(`/activity/sesi/${slug}`);
+  revalidatePath(sessionPagePath(slug));
   revalidatePath(`/akun/aktivitas/${slug}`, "layout");
   revalidatePath("/akun/aktivitas");
   // Sisa slot di website (Upcoming Activities di detail venue).
@@ -29,8 +30,10 @@ function refresh(slug: string) {
 export async function joinSession(slug: string): Promise<Result> {
   if (!isSupabaseConfigured) return { ok: false, error: DEMO_ERROR };
   const { supabase, user } = await getMemberSession();
-  if (!user) redirect(`/masuk?next=${encodeURIComponent(`/activity/sesi/${slug}`)}`);
-  const { data: session } = await supabase.from("sessions").select("id").eq("slug", slug).maybeSingle();
+  if (!user) redirect(`/masuk?next=${encodeURIComponent(sessionPagePath(slug))}`);
+  const { data: listed } = await supabase.from("sessions").select("id").eq("slug", slug).maybeSingle();
+  // Visibilitas "Link" tidak terbaca lewat RLS → dicari lewat fungsi publik per slug.
+  const session = listed ?? ((await supabase.rpc("public_link_session", { p_slug: slug })).data as { id: string } | null);
   if (!session) return { ok: false, error: "Activity tidak ditemukan." };
   const { error } = await supabase.rpc("book_session_web", { p_session: session.id });
   if (error) return { ok: false, error: error.message };

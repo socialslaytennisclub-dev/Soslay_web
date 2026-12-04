@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { SectionIntro, SessionCard } from "@/components/ui";
 import { cx } from "@/lib/cx";
-import { activityTypeLabel, sessionBooking, sessionStart, sessionTimeZone, type Session } from "@/content/activity";
+import { activityTypeLabel, sessionPagePath, sessionStart, sessionTimeZone, type Session } from "@/content/activity";
 import { venueHrefByName } from "@/content/venues";
 import { formatJamRange, formatTanggal } from "@/lib/format";
 import styles from "./SessionGrid.module.css";
@@ -30,9 +30,7 @@ export function SessionGrid({ id, title, description, sessions, variant = "upcom
       </div>
       {/* Upcoming: baris sejajar kiri-kanan; past: zigzag. */}
       <ul className={cx(styles.grid, past && styles.zigzag)} aria-labelledby={id}>
-        {sessions.map((session) => {
-          const booking = sessionBooking(session);
-          return (
+        {sessions.map((session) => (
           <li key={session.slug} data-anim="reveal">
             <SessionCard
               title={session.title}
@@ -42,13 +40,12 @@ export function SessionGrid({ id, title, description, sessions, variant = "upcom
               badge={activityTypeLabel(session.type)}
               image={session.image}
               imagePosition={session.imagePosition}
-              href={past ? (session.venue.slug ? `/venue/${session.venue.slug}` : venueHrefByName(session.venue.name)) : booking.href}
-              ctaLabel={past ? null : booking.external ? undefined : "Book a Session"}
+              href={past ? (session.venue.slug ? `/venue/${session.venue.slug}` : venueHrefByName(session.venue.name)) : sessionPagePath(session.slug)}
+              ctaLabel={past ? null : undefined}
               cursorLabel={past ? "Lihat" : undefined}
             />
           </li>
-          );
-        })}
+        ))}
       </ul>
     </div>
   );

@@ -34,7 +34,7 @@ export function SessionCard({
   image,
   imagePosition,
   href,
-  ctaLabel = "Book a Session on Kuyy",
+  ctaLabel = "Book a Session",
   cursorLabel = "Booking",
 }: SessionCardProps) {
   const external = /^https?:/.test(href);

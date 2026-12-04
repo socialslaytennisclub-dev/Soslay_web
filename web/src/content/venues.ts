@@ -110,7 +110,6 @@ export const venuePage = {
   } satisfies PageHeroContent,
   detail: {
     eyebrow: "Venue detail",
-    booking: "Book a Session on Kuyy",
     guideCta: "View Participant Guideline",
     noSession: "No sessions scheduled at this venue yet.",
     seeSchedule: "See full schedule",

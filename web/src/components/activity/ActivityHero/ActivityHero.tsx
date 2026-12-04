@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { Button, Container, NavyBackdrop, Text } from "@/components/ui";
-import { activityPage, sessionBooking, sessionStart, sessionTimeZone, type Session } from "@/content/activity";
+import { activityPage, sessionPagePath, sessionStart, sessionTimeZone, type Session } from "@/content/activity";
 import { formatJamRange, formatTanggal } from "@/lib/format";
 import styles from "./ActivityHero.module.css";
 import { blurProps } from "@/lib/image";
@@ -13,7 +13,6 @@ type ActivityHeroProps = {
 export function ActivityHero({ session }: ActivityHeroProps) {
   const dateLabel = formatTanggal(sessionStart(session), sessionTimeZone(session));
   const timeLabel = formatJamRange(session.start, session.end);
-  const booking = sessionBooking(session);
 
   return (
     <section className={styles.hero} aria-labelledby="activity-hero-title">
@@ -48,15 +47,9 @@ export function ActivityHero({ session }: ActivityHeroProps) {
           <Button href={activityPage.absensi.href} variant="secondary" className={styles.absensi}>
             {activityPage.absensi.label}
           </Button>
-          {booking.external ? (
-            <Button href={booking.href} variant="arrow" target="_blank" rel="noopener noreferrer">
-              {activityPage.booking.label}
-            </Button>
-          ) : (
-            <Button href={booking.href} variant="arrow">
-              {activityPage.booking.label}
-            </Button>
-          )}
+          <Button href={sessionPagePath(session.slug)} variant="arrow">
+            {activityPage.booking.label}
+          </Button>
         </div>
 
         <div className={styles.photo} data-anim="reveal">

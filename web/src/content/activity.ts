@@ -34,7 +34,7 @@ export type Session = {
   image: string;
   imagePosition?: string;
   bookingUrl: string;
-  /** Toggle admin "Booking via Kuyy" — false = dibooking langsung di website; tanpa nilai = true. Baca lewat sessionBooking. */
+  /** Toggle admin "Booking via Kuyy" — false = dibooking langsung di website; tanpa nilai = true (tombol halaman detail ke Kuyy). */
   bookViaKuy?: boolean;
   /** Kandidat untuk hero "Aktivitas mendatang". */
   featured?: boolean;
@@ -48,16 +48,11 @@ export type Session = {
 export type TennisLevel = "beginner" | "beginner_intermediate" | "intermediate" | "intermediate_advanced" | "advanced";
 
 
-/** Halaman activity yang dibooking langsung di website (detail + tombol Join). */
-export const sessionPagePath = (slug: string) => `/activity/sesi/${slug}`;
-
 /**
- * Titik cabang tombol "Booking" website (toggle admin "Booking via Kuyy"): via Kuyy → link event Kuy
- * (atau halaman Social Slay di Kuyy), tab baru; via web → halaman activity di website (Join + bayar transfer).
+ * Halaman detail activity — tujuan semua tombol "Booking" di website. Di sana tombol utamanya bercabang
+ * (toggle admin "Booking via Kuyy"): via Kuyy → link event Kuy (tab baru); via web → Join + bayar transfer.
  */
-export function sessionBooking(session: Pick<Session, "slug" | "bookingUrl" | "bookViaKuy">): { href: string; external: boolean } {
-  return session.bookViaKuy === false ? { href: sessionPagePath(session.slug), external: false } : { href: session.bookingUrl, external: true };
-}
+export const sessionPagePath = (slug: string) => `/activity/sesi/${slug}`;
 
 const LEVEL_ORDER = Object.keys(LEVEL_LABEL) as TennisLevel[];
 
@@ -321,11 +316,11 @@ export function activityTypeLabel(slug: ActivityTypeSlug): string {
 export const activityPage = {
   eyebrow: "Upcoming activity",
   absensi: { label: "Check-in Attendance", href: "/akun/absensi" },
-  booking: { label: "Book a Session on Kuyy" },
+  booking: { label: "Book a Session" },
   upcoming: {
     title: "The Court Is Waiting. Are You?",
     description:
-      "Casual mabar, match day, or a tennis escape — pick the schedule that fits, book on Kuyy, and see you on the court. Favorite slots usually fill up fast.",
+      "Casual mabar, match day, or a tennis escape — pick the schedule that fits, grab your slot, and see you on the court. Favorite slots usually fill up fast.",
   },
   past: {
     title: "Yesterday's Rally, Today's Story.",

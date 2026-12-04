@@ -19,6 +19,25 @@ import type { KudosTop } from "@/lib/kudos";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { loadSessionReviews } from "./session-reviews";
 import { loadWebPayments, type WebPaymentRow } from "./web-payments";
+import { isActivityType, sessionPagePath } from "@/content/activity";
+import { PAST_WINDOW_DAYS } from "@/server/public/sessions";
+
+/**
+ * Halaman detail publik hanya ada untuk sesi yang tayang (aturan getWebsiteSessions): published/completed,
+ * sudah lewat jadwal publish, belum lewat "Tampil di website sampai", mulai ≤ 120 hari lalu. Selain itu → /activity.
+ * (Venue nonaktif tidak dicek: website tetap menampilkan sesinya lewat venue_has_visible_session.)
+ */
+function previewHref(s: DataSession, now: Date): string {
+  const t = now.getTime();
+  const shown =
+    (s.status === "published" || s.status === "completed") &&
+    !(s.publishAt && s.publishAt.getTime() > t) &&
+    isActivityType(s.typeSlug) &&
+    // "Tampil di website sampai" hanya mengatur daftar — sesi Link tetap terbuka lewat URL-nya.
+    !(s.visibility !== "link" && s.visibleUntil && s.visibleUntil.getTime() < t && s.startsAt.getTime() > t) &&
+    s.startsAt.getTime() >= t - PAST_WINDOW_DAYS * DAY;
+  return s.slug && shown ? sessionPagePath(s.slug) : "/activity";
+}
 
 /**
  * Data Activities (tabel sessions + session_fill). Sama seperti repo.ts: data demo sampai
@@ -221,6 +240,7 @@ export async function getSession(id: string): Promise<SessionDetail | null> {
     waitlistEnabled: s.waitlistEnabled,
     membersOnly: s.membersOnly,
     bookViaKuy: s.bookViaKuy ?? true,
+    previewHref: previewHref(s, d.now),
     webPayments,
     webPaymentsOpen: d.live ? webPayments.filter((r) => r.stage !== "paid").length : 0,
     showOnHomepage: s.showOnHomepage,
@@ -272,6 +292,7 @@ export async function getSessionDraft(fromId?: string): Promise<SessionDetail> {
       kuyUrl: "",
       // Duplikat selalu mulai dari default "Booking via Kuyy" aktif; admin mematikannya sendiri bila perlu.
       bookViaKuy: true,
+      previewHref: "/activity",
       webPayments: [],
       webPaymentsOpen: 0,
       startsAt: shift(source.startsAt),
@@ -334,6 +355,7 @@ export async function getSessionDraft(fromId?: string): Promise<SessionDetail> {
     waitlistEnabled: true,
     membersOnly: false,
     bookViaKuy: true,
+    previewHref: "/activity",
     webPayments: [],
     webPaymentsOpen: 0,
     showOnHomepage: false,

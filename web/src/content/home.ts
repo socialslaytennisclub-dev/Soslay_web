@@ -2,7 +2,6 @@ import type { IconName } from "@/components/ui";
 import { featuredProducts, productCardProps, productDetails } from "./products";
 import { venueList, type Venue } from "./venues";
 import type { PostPlatform } from "@/lib/community-posts";
-import { KUYY_PROFILE_URL } from "@/lib/kuyy";
 import { INSTAGRAM_URL, THREADS_URL } from "./social";
 
 /**
@@ -38,7 +37,8 @@ export const activities = {
   title: "More Than Just a Match!",
   description:
     "From casual hit-arounds to match day, there's always a way to play, meet new people, and enjoy tennis with the community.",
-  cta: { label: "Book a Session on Kuyy", href: KUYY_PROFILE_URL },
+  // Ke daftar activity → halaman detail → Kuyy / Join di website (bukan langsung ke Kuyy).
+  cta: { label: "Book a Session", href: "/activity" },
   ctaCaption: "Good courts. Good people. Good times.",
   items: [
     {
