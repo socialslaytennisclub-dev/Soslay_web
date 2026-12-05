@@ -14,7 +14,8 @@ type Props = {
   slug: string;
   /** Booking via Kuyy (toggle admin aktif): tombol membuka link event Kuy / halaman Social Slay di Kuyy, tab baru. */
   kuyUrl?: string;
-  price: number;
+  /** undefined = harga tidak diketahui (activity via Kuyy tanpa harga di admin) → "See price on Kuyy". */
+  price?: number;
   /** Sisa slot (undefined = tidak diketahui, mis. mode demo). */
   slotsLeft?: number;
   started: boolean;
@@ -60,8 +61,8 @@ export function JoinBar({ slug, kuyUrl, price, slotsLeft, started, booking }: Pr
       <div className={styles.barInner}>
         <p className={styles.barPrice}>
           {/* "Free" memakai ukuran yang sama dengan nominal harga. */}
-          {price > 0 && <span>Price per person</span>}
-          <strong>{price > 0 ? `Rp${rupiah.format(price)}` : "Free"}</strong>
+          {!!price && <span>Price per person</span>}
+          <strong>{price ? `Rp${rupiah.format(price)}` : price === undefined ? "See price on Kuyy" : "Free"}</strong>
         </p>
         <div className={styles.barAction}>
           {canJoin && (

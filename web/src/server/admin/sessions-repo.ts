@@ -35,7 +35,8 @@ function previewHref(s: DataSession, now: Date): string {
     isActivityType(s.typeSlug) &&
     // "Tampil di website sampai" hanya mengatur daftar — sesi Link tetap terbuka lewat URL-nya.
     !(s.visibility !== "link" && s.visibleUntil && s.visibleUntil.getTime() < t && s.startsAt.getTime() > t) &&
-    s.startsAt.getTime() >= t - PAST_WINDOW_DAYS * DAY;
+    // Jendela 120 hari hanya untuk daftar; sesi Link dibuka lewat fungsi per slug tanpa jendela.
+    (s.visibility === "link" || s.startsAt.getTime() >= t - PAST_WINDOW_DAYS * DAY);
   return s.slug && shown ? sessionPagePath(s.slug) : "/activity";
 }
 

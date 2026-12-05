@@ -80,7 +80,8 @@ export function ActivityDetail({ session, booking, now }: { session: WebsiteSess
       label: "Price",
       value: (
         <>
-          {session.price ? `Rp${rupiah.format(session.price)}` : "Free"}
+          {/* Via Kuyy tanpa harga di admin (0) belum tentu gratis — harga ada di Kuyy. */}
+          {session.price ? `Rp${rupiah.format(session.price)}` : viaKuy ? "See price on Kuyy" : "Free"}
           {!!session.price && <span className={styles.sub}>per person · {viaKuy ? "pay on Kuyy" : "pay by bank transfer"}</span>}
         </>
       ),
@@ -172,7 +173,7 @@ export function ActivityDetail({ session, booking, now }: { session: WebsiteSess
           </div>
         </div>
       </Container>
-      <JoinBar slug={session.slug} kuyUrl={viaKuy ? session.bookingUrl : undefined} price={session.price ?? 0} slotsLeft={session.slotsLeft} started={start.getTime() <= now} booking={booking} />
+      <JoinBar slug={session.slug} kuyUrl={viaKuy ? session.bookingUrl : undefined} price={viaKuy && !session.price ? undefined : (session.price ?? 0)} slotsLeft={session.slotsLeft} started={start.getTime() <= now} booking={booking} />
     </div>
   );
 }
