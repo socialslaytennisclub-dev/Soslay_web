@@ -50,11 +50,12 @@ function linkify(text: string): ReactNode[] {
 }
 
 /**
- * Halaman activity yang dibooking langsung di website (toggle admin "Booking via Kuyy" mati): foto, judul,
- * lalu kartu Activity details · Participants · Description (desain kartu halaman sesi member), bar "Join".
+ * Halaman detail activity: foto, judul, lalu kartu Activity details · Participants · Description (desain kartu
+ * halaman sesi member), bar bawah "Join activity" (booking di website) atau "Book on Kuyy" (toggle "Booking via Kuyy").
  */
 export function ActivityDetail({ session, booking, now }: { session: WebsiteSessionDetail; booking: { stage: WebBookingStage; viaWeb: boolean } | null; now: number }) {
   const start = sessionStart(session);
+  const viaKuy = session.bookViaKuy !== false;
   const typePath = ACTIVITY_PATHS[session.type];
   const slots = slotsText(session.slotsLeft, session.capacity);
   const low = session.slotsLeft !== undefined && session.slotsLeft <= 3;
@@ -79,8 +80,9 @@ export function ActivityDetail({ session, booking, now }: { session: WebsiteSess
       label: "Price",
       value: (
         <>
-          {session.price ? `Rp${rupiah.format(session.price)}` : "Free"}
-          <span className={styles.sub}>per person · pay by bank transfer</span>
+          {/* Via Kuyy tanpa harga di admin (0) belum tentu gratis — harga ada di Kuyy. */}
+          {session.price ? `Rp${rupiah.format(session.price)}` : viaKuy ? "See price on Kuyy" : "Free"}
+          {!!session.price && <span className={styles.sub}>per person · {viaKuy ? "pay on Kuyy" : "pay by bank transfer"}</span>}
         </>
       ),
     },
@@ -96,6 +98,8 @@ export function ActivityDetail({ session, booking, now }: { session: WebsiteSess
   const faces = people.slice(0, 7);
   const moreFaces = (filled ?? 0) - faces.length;
   const sentence = participantsText(people.slice(0, 3), filled);
+  // Via Kuyy: nama peserta tidak dibuka publik & data Kuyy bisa belum tersinkron → kartu hanya bila sudah ada yang join.
+  const showPeople = !viaKuy || (filled ?? 0) > 0;
 
   return (
     // Pembungkus = batas bar Join: menempel di bawah layar sampai akhir konten, tidak menimpa footer.
@@ -132,29 +136,31 @@ export function ActivityDetail({ session, booking, now }: { session: WebsiteSess
               </dl>
             </section>
 
-            <section className={styles.card} aria-labelledby="activity-people">
-              <header className={styles.cardHead}>
-                <h2 id="activity-people" className={styles.cardTitle}>
-                  Participants
-                </h2>
-                {filled !== undefined && session.capacity !== undefined && (
-                  <span className={styles.pill}>
-                    {filled}/{session.capacity} slots filled
-                  </span>
+            {showPeople && (
+              <section className={styles.card} aria-labelledby="activity-people">
+                <header className={styles.cardHead}>
+                  <h2 id="activity-people" className={styles.cardTitle}>
+                    Participants
+                  </h2>
+                  {filled !== undefined && session.capacity !== undefined && (
+                    <span className={styles.pill}>
+                      {filled}/{session.capacity} slots filled
+                    </span>
+                  )}
+                </header>
+                {faces.length > 0 && (
+                  <ul className={styles.faces} aria-label="Participants">
+                    {faces.map((name, i) => (
+                      <li key={`${name}-${i}`} className={cx(styles.face, FACE[i % 4])} title={name}>
+                        {initials(name)}
+                      </li>
+                    ))}
+                    {moreFaces > 0 && <li className={cx(styles.face, styles.faceMore)}>+{moreFaces}</li>}
+                  </ul>
                 )}
-              </header>
-              {faces.length > 0 && (
-                <ul className={styles.faces} aria-label="Participants">
-                  {faces.map((name, i) => (
-                    <li key={`${name}-${i}`} className={cx(styles.face, FACE[i % 4])} title={name}>
-                      {initials(name)}
-                    </li>
-                  ))}
-                  {moreFaces > 0 && <li className={cx(styles.face, styles.faceMore)}>+{moreFaces}</li>}
-                </ul>
-              )}
-              {sentence && <p className={styles.muted}>{sentence}</p>}
-            </section>
+                {sentence && <p className={styles.muted}>{sentence}</p>}
+              </section>
+            )}
 
             {session.description && (
               <section className={styles.card} aria-labelledby="activity-description">
@@ -167,7 +173,7 @@ export function ActivityDetail({ session, booking, now }: { session: WebsiteSess
           </div>
         </div>
       </Container>
-      <JoinBar slug={session.slug} price={session.price ?? 0} slotsLeft={session.slotsLeft} started={start.getTime() <= now} booking={booking} />
+      <JoinBar slug={session.slug} kuyUrl={viaKuy ? session.bookingUrl : undefined} price={viaKuy && !session.price ? undefined : (session.price ?? 0)} slotsLeft={session.slotsLeft} started={start.getTime() <= now} booking={booking} />
     </div>
   );
 }

@@ -528,7 +528,7 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
         <div className={styles.barActions}>
           {mode === "edit" && (
             <>
-              <AdminButton href="/activity" target="_blank" size="sm" icon="eye">
+              <AdminButton href={session.previewHref} target="_blank" size="sm" icon="eye">
                 Preview
               </AdminButton>
               <AdminButton href={`/admin/activities/new?from=${session.id}`} size="sm" icon="copy">

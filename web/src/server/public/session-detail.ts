@@ -5,7 +5,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getMemberSession } from "@/server/member/user";
-import { getMemberOnlySessions, getWebsiteSessions } from "./sessions";
+import { getLinkSession, getMemberOnlySessions, getWebsiteSessions } from "./sessions";
 
 /**
  * Detail satu activity untuk halaman publik /activity/sesi/<slug> (booking langsung di website).
@@ -16,6 +16,8 @@ export type WebsiteSessionDetail = Session & {
   mapsUrl: string;
   /** Nama depan peserta (urut waktu daftar) — kartu "Participants"; null = tidak terbaca (migrasi belum dijalankan). */
   people: string[] | null;
+  /** Visibilitas "Link": hanya bisa dibuka lewat URL — jangan diindeks mesin pencari. */
+  unlisted?: boolean;
 };
 
 /** Mode demo: deskripsi & peserta contoh supaya tampilan halaman bisa dicek. */
@@ -56,6 +58,10 @@ export const getWebsiteSessionDetail = cache(async (slug: string): Promise<Websi
       [session] = await getMemberOnlySessions(slug);
     }
   }
+  // Visibilitas "Link": tidak tampil di daftar, terbuka bagi siapa pun yang punya URL-nya. Deskripsi & peta dari
+  // fungsi per slug (RLS menyembunyikannya); nama peserta dari `extra` yang sudah berjalan.
+  const link = !session && client ? await getLinkSession(slug) : null;
+  if (link) session = link.session;
   if (!session) return null;
   if (!extra) {
     const filled = session.capacity !== undefined && session.slotsLeft !== undefined ? session.capacity - session.slotsLeft : 0;
@@ -64,8 +70,9 @@ export const getWebsiteSessionDetail = cache(async (slug: string): Promise<Websi
   const [{ data }, { data: people, error }] = await extra;
   return {
     ...session,
-    description: data?.description?.trim() || null,
-    mapsUrl: data?.venues?.maps_url || mapsSearch(session),
+    description: (link ? link.description : data?.description)?.trim() || null,
+    mapsUrl: (link ? link.mapsUrl : data?.venues?.maps_url) || mapsSearch(session),
     people: error || !people ? null : (people as { first_name: string }[]).map((p) => p.first_name),
+    unlisted: link ? true : undefined,
   };
 });

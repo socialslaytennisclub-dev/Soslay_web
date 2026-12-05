@@ -125,8 +125,6 @@ export async function myBookingState(slug: string): Promise<{ loggedIn: boolean;
   if (!isSupabaseConfigured) return { loggedIn: false, booking: null };
   const { supabase, user } = await getMemberSession();
   if (!user) return { loggedIn: false, booking: null };
-  // Booking lewat batas bayar → batal dulu, supaya tombol kembali "Join" (bukan "Complete payment").
-  await supabase.rpc("expire_web_bookings");
   const { data } = await supabase
     .from("bookings")
     .select("status, payment_status, source, pay_deadline, unique_code, sessions!inner(slug), booking_payment_proofs(status)")
@@ -136,6 +134,15 @@ export async function myBookingState(slug: string): Promise<{ loggedIn: boolean;
     .maybeSingle<{ status: string; payment_status: string; source: string; pay_deadline: string | null; unique_code: number; booking_payment_proofs: { status: ProofView["status"] }[] }>();
   if (!data) return { loggedIn: true, booking: null };
   const proofs = (data.booking_payment_proofs ?? []).map((p) => ({ status: p.status }) as ProofView);
+  // Booking web lewat batas bayar tanpa bukti menunggu → batalkan (aturan expire_web_bookings), tombol kembali
+  // "Join". RPC tulis ini hanya dipanggil bila memang ada yang kedaluwarsa, bukan di setiap tampilan halaman.
+  const expired =
+    data.source === "website" && data.status === "registered" && data.payment_status === "pending" &&
+    data.pay_deadline !== null && new Date(data.pay_deadline).getTime() < Date.now() && !proofs.some((p) => p.status === "pending");
+  if (expired) {
+    await supabase.rpc("expire_web_bookings");
+    return { loggedIn: true, booking: null };
+  }
   const viaWeb = data.source === "website" && (data.pay_deadline !== null || data.unique_code > 0);
   return { loggedIn: true, booking: { stage: webBookingStage(data, proofs), viaWeb } };
 }

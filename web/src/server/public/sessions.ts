@@ -15,7 +15,7 @@ import { getMemberSession } from "@/server/member/user";
  */
 
 /** Sesi lama tidak perlu dimuat: website hanya menampilkan beberapa sesi terakhir. */
-const PAST_WINDOW_DAYS = 120; // = jendela venue tersembunyi di migrasi 20261101020000_hidden_venue_scope.sql
+export const PAST_WINDOW_DAYS = 120; // = jendela venue tersembunyi di migrasi 20261101020000_hidden_venue_scope.sql
 
 type Row = {
   id: string;
@@ -83,7 +83,10 @@ async function loadSessions(client: SupabaseClient, { members = false, slug }: {
     client.rpc("public_session_slots"),
   ]);
   const { data, error } = first.error && /book_via_kuy/.test(first.error.message) ? await fetchSessions(SESSION_COLUMNS.replace(" book_via_kuy,", "")) : first;
-  return { error, sessions: data ? toWebsiteSessions(data as unknown as Row[], slots as SlotRow[] | null) : null };
+  const now = Date.now();
+  // "Tampil di website sampai" mengatur daftar saja (sesi yang belum mulai disembunyikan setelah batas itu).
+  const listed = (s: Row) => !(s.visible_until && new Date(s.visible_until).getTime() < now && new Date(s.starts_at).getTime() > now);
+  return { error, sessions: data ? toWebsiteSessions((data as unknown as Row[]).filter(listed), slots as SlotRow[] | null) : null };
 }
 
 export const getWebsiteSessions = cache(async (): Promise<Session[]> => {
@@ -113,10 +116,32 @@ export const getMemberOnlySessions = cache(async (slug?: string): Promise<Sessio
 
 type SlotRow = { session_id: string; slots_left: number };
 
-/** Baris sesi + sisa slot → Session website (venue tak terbaca, tipe asing, atau lewat "tampil sampai" disaring). */
+export type LinkSession = { session: Session; description: string | null; mapsUrl: string | null };
+
+/**
+ * Sesi visibilitas "Link": tidak ada di daftar website, hanya terbuka lewat URL-nya (/activity/sesi/<slug>).
+ * Dibaca lewat fungsi publik per slug (20261204010000); fungsi belum ada / bukan sesi Link → null.
+ */
+export const getLinkSession = cache(async (slug: string): Promise<LinkSession | null> => {
+  if (!isSupabaseConfigured) return null;
+  const { data } = await createSupabasePublicClient().rpc("public_link_session", { p_slug: slug });
+  if (!data) return null;
+  const row = data as Row & { description: string | null; slots_left: number | null; venues: { maps_url: string | null } };
+  const slots = row.slots_left === null ? [] : [{ session_id: row.id, slots_left: row.slots_left }];
+  const [session] = toWebsiteSessions([row], slots);
+  return session ? { session, description: row.description, mapsUrl: row.venues.maps_url } : null;
+});
+
+/** Halaman detail tanpa login: slug ini sesi visibilitas "Member" yang tayang (→ minta Masuk, bukan 404)? */
+export async function isMemberOnlySlug(slug: string): Promise<boolean> {
+  if (!isSupabaseConfigured) return false;
+  const { data } = await createSupabasePublicClient().rpc("public_session_needs_login", { p_slug: slug });
+  return data === true;
+}
+
+/** Baris sesi + sisa slot → Session website (venue tak terbaca atau tipe asing disaring). */
 function toWebsiteSessions(rows: Row[], slots: SlotRow[] | null): Session[] {
   const slotsLeft = new Map((slots ?? []).map((r) => [r.session_id, r.slots_left]));
-  const now = Date.now();
   return rows.flatMap((s): Session[] => {
     if (!s.venues) {
       // Join venue kosong = venue tidak terbaca publik (RLS) → sesi hilang dari website; catat supaya kelihatan.
@@ -124,7 +149,6 @@ function toWebsiteSessions(rows: Row[], slots: SlotRow[] | null): Session[] {
       return [];
     }
     if (!isActivityType(s.type_slug)) return [];
-    if (s.visible_until && new Date(s.visible_until).getTime() < now && new Date(s.starts_at).getTime() > now) return [];
     const city = cityOf(s.venues.city);
     const start = localParts(s.starts_at, city);
     const end = localParts(s.ends_at, city);

@@ -23,6 +23,8 @@ import { DAY } from "./time";
 
 export type DataMember = demo.DemoMember & { memberCode: string; tier?: Tier; status?: MemberStatus };
 export type DataSession = demo.DemoSession & {
+  /** Slug halaman publik /activity/sesi/<slug>; tanpa nilai (mode demo) → tidak ada halaman detail. */
+  slug?: string;
   kuyUrl?: string | null;
   /** Toggle "Booking via Kuyy" (kolom book_via_kuy); tanpa nilai (mode demo) → true. */
   bookViaKuy?: boolean;
@@ -211,7 +213,7 @@ const PROFILE_COLUMNS =
   "id, member_code, full_name, email, phone, city, birth_date, gender, kuy_id, instagram, tier, status, tennis_level, play_frequency, play_format, dominant_hand, playing_since, looking_for, event_types, joined_at";
 type StatsRow = { member_id: string; points_balance: number; points_earned: number; total_spent: number };
 type SessionRow = {
-  id: string; title: string; type_slug: string; description: string | null; court_label: string | null; starts_at: string; ends_at: string;
+  id: string; slug: string; title: string; type_slug: string; description: string | null; court_label: string | null; starts_at: string; ends_at: string;
   capacity: number; price: number; points_per_attendance: number; status: demo.SessionStatus; publish_at: string | null;
   visibility: "public" | "members" | "link"; waitlist_enabled: boolean; members_only: boolean; /** Tanpa kolom (migrasi belum dijalankan) → undefined = true. */ book_via_kuy?: boolean; show_on_homepage: boolean;
   recommended_levels: TennisLevel[]; series_id: string | null; kuy_booking_url: string | null; visible_until: string | null; cover_path: string | null; created_at: string;
@@ -228,7 +230,7 @@ type OrderRowDb = {
 };
 
 const SESSION_COLUMNS =
-  "id, title, type_slug, description, court_label, starts_at, ends_at, capacity, price, points_per_attendance, status, publish_at, visibility, waitlist_enabled, members_only, book_via_kuy, show_on_homepage, recommended_levels, series_id, kuy_booking_url, visible_until, cover_path, created_at, trip_id, trip_order, sold_single, single_quota, venues(name, courts, city, venue_type, cover_path), session_crew(role, staff_members(full_name))";
+  "id, slug, title, type_slug, description, court_label, starts_at, ends_at, capacity, price, points_per_attendance, status, publish_at, visibility, waitlist_enabled, members_only, book_via_kuy, show_on_homepage, recommended_levels, series_id, kuy_booking_url, visible_until, cover_path, created_at, trip_id, trip_order, sold_single, single_quota, venues(name, courts, city, venue_type, cover_path), session_crew(role, staff_members(full_name))";
 
 async function loadLive(): Promise<Dataset> {
   const client = await createSupabaseServerClient();
@@ -283,6 +285,7 @@ async function loadLive(): Promise<Dataset> {
 
   const sessions: DataSession[] = sessionRows.map((s) => ({
     id: s.id,
+    slug: s.slug,
     title: s.title,
     typeSlug: s.type_slug,
     description: s.description ?? "",

@@ -47,7 +47,7 @@ export function Activities({ activities = defaultActivities, stats = defaultStat
           </ul>
 
           <div className={styles.cta} data-anim="fade-up">
-            <Button href={activities.cta.href} variant="arrow" target="_blank" rel="noopener noreferrer">
+            <Button href={activities.cta.href} variant="arrow">
               {activities.cta.label}
             </Button>
             <Text variant="body-14" tone="primary" muted>

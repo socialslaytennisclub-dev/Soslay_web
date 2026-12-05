@@ -3112,6 +3112,28 @@ console.log(`✓ uji perilaku: member_code ${code}, poin & tier otomatis, protek
   console.assert((await db.query(`select * from public_session_people('web-booking')`)).rows.length === 2, "peserta sesi khusus member tidak terbaca member yang login");
   console.assert(await one(`select 1 x from public_session_slots() where session_id = $1`, [s]), "slot sesi khusus member tidak terbaca member yang login");
   await as(null);
+  // Visibilitas "Link" (20261204010000): tidak terbaca lewat query daftar, terbuka lewat slug (halaman detail).
+  await db.query(`update sessions set visibility = 'link' where id = $1`, [s]);
+  await db.exec(`set role anon`);
+  const linkListed = await one(`select 1 x from sessions where id = $1`, [s]);
+  const linkRow = (await one(`select public_link_session('web-booking') j`)).j;
+  const linkPeople = (await db.query(`select * from public_session_people('web-booking')`)).rows.length;
+  const needsLogin = (await one(`select public_session_needs_login('web-booking') x`)).x;
+  await db.exec(`reset role`);
+  console.assert(!linkListed, "sesi Link terbaca lewat query daftar");
+  console.assert(linkRow?.slug === "web-booking" && linkRow.venues?.name && linkRow.id === s, `public_link_session ${JSON.stringify(linkRow)}`);
+  console.assert(linkPeople === 2 && typeof linkRow?.slots_left === "number", `peserta/slot sesi Link tidak terbaca lewat URL (${linkPeople}, ${linkRow?.slots_left})`);
+  console.assert(needsLogin === false, "sesi Link dianggap butuh login");
+  await db.query(`update sessions set visibility = 'public' where id = $1`, [s]);
+  console.assert(!(await one(`select public_link_session('web-booking') j`)).j, "sesi publik terbaca lewat public_link_session");
+  // Tanpa login, slug sesi "Member" → minta Masuk; slug lain yang tidak ada → 404 (bukan Masuk).
+  await db.query(`update sessions set visibility = 'members' where id = $1`, [s]);
+  console.assert((await one(`select public_session_needs_login('web-booking') x`)).x === true, "sesi Member tidak minta login");
+  console.assert((await one(`select public_session_needs_login('tidak-ada') x`)).x === false, "slug tak dikenal minta login");
+  await db.query(`update sessions set visibility = 'public' where id = $1`, [s]);
+  await db.query(`update sessions set visibility = 'link', status = 'draft' where id = $1`, [s]);
+  console.assert(!(await one(`select public_link_session('web-booking') j`)).j, "sesi Link draft terbuka lewat URL");
+  await db.query(`update sessions set visibility = 'public', status = 'published' where id = $1`, [s]);
   // Deskripsi maks. 5.000 karakter (20261203060000).
   await db.query(`update sessions set description = repeat('x', 5000) where id = $1`, [s]);
   const tooLong = await db.query(`update sessions set description = repeat('x', 5001) where id = $1`, [s]).then(() => false, () => true);
