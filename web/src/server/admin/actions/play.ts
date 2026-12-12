@@ -6,6 +6,7 @@ import { isSessionEnded, isSessionFinished, participantRemoveLock, participantsL
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { normName } from "@/lib/text";
 import { changedPhoneError, localPhone, phoneFormatError, samePhone } from "@/lib/wa-invite";
 import { getDataset } from "../dataset";
 import { ownContacts, parseKuyExport, toKuyRows, type KuyRow, type KuyRowInput } from "../kuy-import";
@@ -638,8 +639,6 @@ export async function clearParticipants(sessionId: string): Promise<ActionResult
   return { ok: true, message: `${removed?.length ?? 0} peserta & absensi dihapus · line-up ikut dikosongkan. Silakan impor data baru.` };
 }
 
-/** Nama dalam format pembanding: spasi dirapikan (nama impor Kuyy sering berspasi dobel / di ujung). */
-const normName = (value: string | null) => (value ?? "").trim().replace(/\s+/g, " ");
 
 /**
  * Ghost member ternyata member terdaftar → diklaim (seperti trigger claim_ghost_member saat daftar) dan

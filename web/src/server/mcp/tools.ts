@@ -7,13 +7,15 @@ import { wibAt } from "@/lib/format";
 import { PUBLIC_SITE_URL } from "@/lib/wa-invite";
 import { importActivityRows, type ImportActivityInput } from "@/server/admin/actions/import-activity";
 import { discardSessionCover, kuyCoverUrlError, setSessionCoverFromKuy, uploadKuyCover } from "@/server/admin/kuy-cover";
-import { addParticipantManual, importKuyRows, lookupParticipant, previewKuyRows, removeParticipants } from "@/server/admin/actions/play";
-import { normalizeIndoPhone, searchMembers } from "@/server/admin/identity";
+import { addParticipantManual, importKuyRows, lookupParticipant, previewKuyRows, removeParticipants, updateParticipantPayment } from "@/server/admin/actions/play";
+import { findMemberByPhone, normalizeIndoPhone, searchMembers } from "@/server/admin/identity";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { localPhone, samePhone } from "@/lib/wa-invite";
 import { toKuyRows, type KuyRowInput } from "@/server/admin/kuy-import";
 import { getSession, venueOptions } from "@/server/admin/sessions-repo";
 import { saveSession, type SessionInput } from "@/server/admin/actions/sessions";
 import { describeChanges, findActivities, resolveActivityId, sessionInputFrom, shiftVisibleUntil } from "@/server/mcp/activities";
-import { participantLine, pickParticipants, removeLock } from "@/server/mcp/participants";
+import { participantLine, paymentChange, paymentLock, pickParticipants, removeLock } from "@/server/mcp/participants";
 
 /**
  * Alat MCP Slay Club untuk Claude: lihat venue, preview, lalu import activity dari event Kuyy.
@@ -253,6 +255,21 @@ const importInput = z.object({
   dry_run: z.boolean().default(false).describe("true = preview kecocokan member TANPA menyimpan (tunjukkan ke admin dulu)"),
 });
 
+const paymentInput = z.object({
+  activity: z.string().min(1).describe(ACTIVITY_REF),
+  participant: z.string().min(1).describe("Peserta: id dari list_participants, ID Soslay, atau nama persis"),
+  amount: z.number().int().min(0).max(100_000_000).optional().describe("Nominal yang dibayar (Rupiah), mis. DP atau harga yang benar"),
+  payment: z.enum(["paid", "pending"]).optional().describe("Status bayar: paid = lunas, pending = belum bayar"),
+  via: z.enum(["kuy", "manual"]).optional().describe("Jalur bayar: kuy = lewat Kuyy (masuk Saldo Kuyy), manual = bayar langsung / transfer (masuk akun bayar manual, mis. BCA)"),
+  name: z.string().optional().describe("Hanya tamu (belum member): ganti nama"),
+  phone: z.string().optional().describe("Hanya tamu (belum member): ganti nomor HP"),
+  link_member: z
+    .union([z.string().min(1), z.literal(false)])
+    .optional()
+    .describe("Jawaban konfirmasi penautan: id member (dari pesan konfirmasi) = tautkan tamu ke akun member itu; false = tetap tamu"),
+  dry_run: z.boolean().default(false).describe("true = tampilkan perubahan lama → baru TANPA menyimpan"),
+});
+
 const removeInput = z.object({
   activity: z.string().min(1).describe(ACTIVITY_REF),
   participants: z.array(z.string().min(1)).min(1).max(100).describe("Peserta yang dihapus: id dari list_participants, ID Soslay, atau nama persis"),
@@ -463,6 +480,47 @@ export const TOOLS = [
       }
       const res = await importKuyRows(s.id, rows);
       return res.ok ? text(`${head}\n${res.message}`) : text(res.error, true);
+    },
+  },
+  {
+    name: "update_participant_payment",
+    description:
+      "Ubah pembayaran satu peserta activity: nominal, status bayar (lunas / belum bayar), dan jalur bayar (Kuy / Manual) — sama dengan menu ⋮ → Ubah pembayaran di admin. Tamu (belum member) juga bisa diganti nama & nomor HP-nya. Hanya peserta import Kuyy & tambahan admin; booking website & paket trip ditolak. Field yang tidak dikirim tidak berubah. Panggil dengan dry_run true dulu dan tunjukkan perubahannya ke admin.",
+    schema: paymentInput,
+    run: async (args: z.infer<typeof paymentInput>): Promise<ToolResult> => {
+      const s = await loadActivity(args.activity);
+      if ("content" in s) return s;
+      const picked = pickParticipants(s, [args.participant]);
+      if ("error" in picked) return text(picked.error, true);
+      const p = picked.picked[0];
+      const lock = paymentLock(p);
+      if (lock) return text(`Pembayaran ${p.name} ${lock}`, true);
+      const change = paymentChange(p, args);
+      if ("error" in change) return text(change.error, true);
+      const head = `Activity: ${s.title} · peserta ${p.name}\n${adminLink(s.id)}`;
+      if (!change.changes.length) return text(`${head}\nTidak ada perubahan — semua nilai sudah sama.`);
+      const finished = s.displayStatus === "completed";
+      const note = finished ? "Activity sudah selesai — perubahan langsung dicatat di Keuangan sebagai koreksi." : "Masuk Keuangan setelah activity selesai, bila lunas.";
+      if (args.dry_run) {
+        // Sama dengan cek updateParticipantPayment: nomor tamu (lama atau baru) milik satu member → konfirmasi penautan;
+        // member itu sudah ikut activity → nomor diganti ditolak, nomor tetap → tetap tamu.
+        const phone = !p.memberId && change.input.phone?.trim() ? localPhone(change.input.phone) : "";
+        const owner = phone && isSupabaseConfigured ? await findMemberByPhone(phone, { unique: true }) : null;
+        // Server menghitung baris daftar peserta saja (bukan booking website: id baris = id member).
+        const ownerIn = owner ? s.participants.some((x) => x.memberId === owner.id && x.id !== x.memberId) : false;
+        if (owner && ownerIn && !samePhone(phone, p.phone)) return text(`${owner.fullName} sudah ada di activity ini — hapus salah satu barisnya dulu.`, true);
+        const link = owner && !ownerIn ? [`Nomor HP ${phone} milik member ${owner.fullName} (${owner.memberCode}) — saat menyimpan, admin akan diminta konfirmasi untuk menautkan peserta ini ke akunnya (link_member).`] : [];
+        return text([head, "Perubahan (BELUM disimpan):", ...change.changes, note, ...link, "", "Panggil lagi tanpa dry_run untuk menyimpan."].join("\n"));
+      }
+      const res = await updateParticipantPayment(s.id, p.id, { ...change.input, linkMember: args.link_member });
+      if (!res.ok && "confirmLink" in res) {
+        const m = res.confirmLink;
+        return text(
+          `${head}\nBelum disimpan — nomor HP ini milik member ${m.name} (${m.memberCode}). Tanyakan ke admin: tautkan peserta ini ke akunnya? (booking, kehadiran & poin ikut ke member itu)\nYa → panggil lagi dengan link_member = "${m.memberId}". Tidak → link_member = false (tetap tamu).`,
+          true,
+        );
+      }
+      return res.ok ? text([head, "Disimpan:", ...change.changes, res.message].join("\n")) : text(res.error, true);
     },
   },
   {
