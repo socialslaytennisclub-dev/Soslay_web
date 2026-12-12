@@ -3,12 +3,17 @@ import { z } from "zod";
 import { activityTypes } from "@/content/activity";
 import { SESSION_DESCRIPTION_MAX } from "@/lib/session-limits";
 import { matchVenue } from "@/lib/kuy-activity";
+import { wibAt } from "@/lib/format";
 import { PUBLIC_SITE_URL } from "@/lib/wa-invite";
 import { importActivityRows, type ImportActivityInput } from "@/server/admin/actions/import-activity";
 import { discardSessionCover, kuyCoverUrlError, setSessionCoverFromKuy, uploadKuyCover } from "@/server/admin/kuy-cover";
-import { previewKuyRows } from "@/server/admin/actions/play";
+import { addParticipantManual, importKuyRows, lookupParticipant, previewKuyRows, removeParticipants } from "@/server/admin/actions/play";
+import { normalizeIndoPhone, searchMembers } from "@/server/admin/identity";
 import { toKuyRows, type KuyRowInput } from "@/server/admin/kuy-import";
-import { venueOptions } from "@/server/admin/sessions-repo";
+import { getSession, venueOptions } from "@/server/admin/sessions-repo";
+import { saveSession, type SessionInput } from "@/server/admin/actions/sessions";
+import { describeChanges, findActivities, resolveActivityId, sessionInputFrom, shiftVisibleUntil } from "@/server/mcp/activities";
+import { participantLine, pickParticipants, removeLock } from "@/server/mcp/participants";
 
 /**
  * Alat MCP Slay Club untuk Claude: lihat venue, preview, lalu import activity dari event Kuyy.
@@ -82,6 +87,10 @@ const toRowInput = (p: z.infer<typeof participant>): KuyRowInput => ({
   paymentMethod: p.payment_method,
 });
 
+type PreviewRow = Extract<Awaited<ReturnType<typeof previewKuyRows>>, { ok: true }>["preview"]["rows"][number];
+const previewLine = (r: PreviewRow) =>
+  `- ${r.member?.name ?? r.name}: ${r.skipReason ? `DILEWATI (${r.skipReason})` : r.member ? `member ${r.member.code} (cocok via ${r.member.by})` : r.ghost ? `belum daftar, ghost lama (${r.ghost.activities} aktivitas)` : "belum daftar, ghost baru"}`;
+
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError && { isError }) });
 
@@ -119,6 +128,137 @@ async function toInput(args: ActivityArgs): Promise<{ input: ImportActivityInput
   };
 }
 
+const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const TIME = z.string().regex(/^\d{2}:\d{2}$/);
+const ACTIVITY_REF = "ID activity, link admin-nya (…/admin/activities/<id>), slug, atau link halaman publiknya (…/activity/sesi/<slug>)";
+const LEVELS = ["beginner", "beginner_intermediate", "intermediate", "intermediate_advanced", "advanced"] as const;
+
+const listInput = z.object({
+  date: DATE.optional().describe("Tanggal activity (WIB), YYYY-MM-DD"),
+  date_from: DATE.optional().describe("Mulai tanggal (WIB), YYYY-MM-DD"),
+  date_to: DATE.optional().describe("Sampai tanggal (WIB), YYYY-MM-DD"),
+  query: z.string().optional().describe("Potongan judul atau slug (tanpa beda huruf besar/kecil)"),
+  limit: z.number().int().min(1).max(50).default(20).describe("Maks. hasil, default 20"),
+});
+
+/** Patch parsial: hanya field yang dikirim yang berubah. Nama & aturan sama dengan form edit activity admin. */
+const updateInput = z.object({
+  activity: z.string().min(1).describe(ACTIVITY_REF),
+  dry_run: z.boolean().default(false).describe("true = tampilkan perubahan TANPA menyimpan (tunjukkan ke admin dulu)"),
+  title: z.string().min(1).optional(),
+  type: z.enum(TYPE_SLUGS).optional().describe(`Tipe activity: ${activityTypes.map((t) => `${t.slug} = ${t.label}`).join(", ")}`),
+  description: z.string().max(SESSION_DESCRIPTION_MAX).optional().describe(`Maks. ${SESSION_DESCRIPTION_MAX} karakter; "" = kosongkan`),
+  venue: z.string().min(1).optional().describe("Nama venue — dicocokkan ke daftar venue Slay Club (list_venues)"),
+  court: z.string().optional().describe('Label court, mis. "Court 2"; "" = kosongkan'),
+  date: DATE.optional().describe("Tanggal WIB, YYYY-MM-DD (jam tetap kecuali start/end ikut dikirim)"),
+  start: TIME.optional().describe("Jam mulai WIB, HH:MM"),
+  end: TIME.optional().describe("Jam selesai WIB, HH:MM"),
+  price: z.number().int().min(0).optional().describe("Harga per orang (Rupiah)"),
+  capacity: z.number().int().min(1).optional().describe("Kuota; tidak boleh di bawah jumlah peserta terdaftar"),
+  points: z.number().int().min(0).max(10_000).optional().describe("Slay Point per kehadiran"),
+  levels: z.array(z.enum(LEVELS)).optional().describe("Level yang direkomendasikan; [] = semua level"),
+  waitlist: z.boolean().optional().describe("Waitlist aktif"),
+  members_only: z.boolean().optional().describe("Khusus member"),
+  book_via_kuy: z.boolean().optional().describe("Toggle Booking via Kuyy: true = tombol booking ke Kuyy (kuy_url), false = booking langsung di website"),
+  kuy_url: z.string().optional().describe('Link event Kuyy untuk tombol Booking; "" = halaman Soslay di Kuyy'),
+  status: z.enum(["draft", "published", "scheduled", "cancelled"]).optional().describe("scheduled = published, tampil di website 2 minggu sebelum sesi"),
+  visibility: z.enum(["public", "members", "link"]).optional().describe("public, members = khusus member yang login, link = hanya lewat link"),
+  visible_until: z
+    .string()
+    .regex(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})?$/)
+    .optional()
+    .describe('Tampil di website sampai (WIB), "YYYY-MM-DDTHH:MM"; "" = sampai sesi mulai'),
+  homepage: z.boolean().optional().describe("Tampil di homepage"),
+  photo_album_url: z.string().optional().describe('Link folder Google Drive album foto sesi; "" = kosongkan'),
+  photo_count: z.number().int().min(0).nullable().optional().describe("Jumlah foto di album; null = kosongkan"),
+  match_format: z.enum(["none", "americano", "rotating"]).optional().describe("Format pertandingan"),
+  court_count: z.number().int().min(1).max(12).optional(),
+  round_count: z.number().int().min(1).max(40).optional(),
+  target_points: z.number().int().min(1).optional().describe("Target poin per pertandingan (americano)"),
+  leaderboard_mode: z.enum(["points", "wins"]).optional(),
+  show_leaderboard: z.boolean().optional().describe("Leaderboard live tampil"),
+  podium_bonus: z.tuple([z.number().int().min(0), z.number().int().min(0), z.number().int().min(0)]).optional().describe("Slay Point bonus juara 1/2/3"),
+});
+
+type UpdateArgs = z.infer<typeof updateInput>;
+
+/** Isian form edit + field yang dikirim Claude. */
+async function patched(base: SessionInput, a: UpdateArgs): Promise<SessionInput | { error: string }> {
+  let venueName = base.venueName;
+  if (a.venue !== undefined) {
+    const venue = await resolveVenue(a.venue);
+    if (typeof venue !== "string") return venue;
+    venueName = venue;
+  }
+  const pick = <T,>(v: T | undefined, fallback: T) => (v === undefined ? fallback : v);
+  const next: SessionInput = {
+    ...base,
+    title: pick(a.title, base.title),
+    typeSlug: pick(a.type, base.typeSlug),
+    description: pick(a.description, base.description),
+    venueName,
+    court: pick(a.court, base.court),
+    date: pick(a.date, base.date),
+    start: pick(a.start, base.start),
+    end: pick(a.end, base.end),
+    price: pick(a.price, base.price),
+    capacity: pick(a.capacity, base.capacity),
+    points: pick(a.points, base.points),
+    levels: pick(a.levels, base.levels),
+    waitlist: pick(a.waitlist, base.waitlist),
+    membersOnly: pick(a.members_only, base.membersOnly),
+    bookViaKuy: pick(a.book_via_kuy, base.bookViaKuy),
+    kuyUrl: pick(a.kuy_url, base.kuyUrl),
+    status: pick(a.status, base.status),
+    visibility: pick(a.visibility, base.visibility),
+    visibleUntil: pick(a.visible_until, base.visibleUntil),
+    homepage: pick(a.homepage, base.homepage),
+    photos: { ...base.photos, albumUrl: pick(a.photo_album_url, base.photos.albumUrl), count: pick(a.photo_count, base.photos.count) },
+    play: {
+      ...base.play,
+      matchFormat: pick(a.match_format, base.play.matchFormat),
+      courtCount: pick(a.court_count, base.play.courtCount),
+      roundCount: pick(a.round_count, base.play.roundCount),
+      targetPoints: pick(a.target_points, base.play.targetPoints),
+      leaderboardMode: pick(a.leaderboard_mode, base.play.leaderboardMode),
+      showLeaderboard: pick(a.show_leaderboard, base.play.showLeaderboard),
+      podiumBonus: pick<[number, number, number] | null>(a.podium_bonus, base.play.podiumBonus),
+    },
+  };
+  // Tanggal / jam mulai diubah tanpa visible_until → ikut digeser (lihat shiftVisibleUntil).
+  if (a.visible_until === undefined) next.visibleUntil = shiftVisibleUntil(base, next);
+  return next;
+}
+
+/** Activity dari id / slug / link (sama dengan update_activity), lengkap dengan pesertanya. */
+async function loadActivity(ref: string) {
+  const id = await resolveActivityId(ref);
+  const session = id ? await getSession(id) : null;
+  return session ?? text(`Activity "${ref}" tidak ditemukan — cari dulu dengan list_activities.`, true);
+}
+const adminLink = (id: string) => `Buka di admin: ${PUBLIC_SITE_URL}/admin/activities/${id}`;
+
+const addInput = z.object({
+  activity: z.string().min(1).describe(ACTIVITY_REF),
+  member: z.string().optional().describe("Member Slay Club: ID Soslay (SOS …), Kuy ID, Reclub ID, nomor HP, atau nama. Kosongkan untuk tamu yang belum daftar (isi full_name + phone)"),
+  full_name: z.string().optional().describe("Tamu belum daftar: nama lengkap (jadi ghost member)"),
+  phone: z.string().optional().describe("Tamu belum daftar: nomor HP / WhatsApp (wajib untuk tamu)"),
+  email: z.string().optional().describe("Tamu belum daftar: email (opsional)"),
+  dry_run: z.boolean().default(false).describe("true = cek siapa yang akan ditambahkan TANPA menyimpan"),
+});
+
+const importInput = z.object({
+  activity: z.string().min(1).describe(ACTIVITY_REF),
+  participants: z.array(participant).min(1).max(500).describe("Baris peserta dari file export Kuyy (.xlsx) — aturan sama dengan import XLSX di activity"),
+  dry_run: z.boolean().default(false).describe("true = preview kecocokan member TANPA menyimpan (tunjukkan ke admin dulu)"),
+});
+
+const removeInput = z.object({
+  activity: z.string().min(1).describe(ACTIVITY_REF),
+  participants: z.array(z.string().min(1)).min(1).max(100).describe("Peserta yang dihapus: id dari list_participants, ID Soslay, atau nama persis"),
+  confirm: z.boolean().default(false).describe("false (default) = hanya tampilkan siapa yang akan dihapus; true = hapus, HANYA setelah admin setuju"),
+});
+
 export const TOOLS = [
   {
     name: "list_venues",
@@ -143,8 +283,6 @@ export const TOOLS = [
       const res = prepared.rows.length ? await previewKuyRows(null, prepared.input.title, prepared.rows) : null;
       if (res && !res.ok) return text(res.error, true);
       const rows = res?.ok ? res.preview.rows : [];
-      const line = (r: (typeof rows)[number]) =>
-        `- ${r.member?.name ?? r.name}: ${r.skipReason ? `DILEWATI (${r.skipReason})` : r.member ? `member ${r.member.code} (cocok via ${r.member.by})` : r.ghost ? `belum daftar, ghost lama (${r.ghost.activities} aktivitas)` : "belum daftar, ghost baru"}`;
       const { input } = prepared;
       return text(
         [
@@ -153,7 +291,7 @@ export const TOOLS = [
           `Slay Point per kehadiran: ${input.points ?? "default tipe activity"}`,
           `Foto cover: ${!args.cover_url?.trim() ? "tidak ada (pakai foto venue)" : (kuyCoverUrlError(args.cover_url) ?? "dari Kuyy (diunduh & di-upload saat import)")}`,
           !rows.length ? "Peserta: belum ada — activity dibuat tanpa peserta (tambahkan nanti lewat import XLSX di activity itu)" : `Peserta: ${rows.filter((r) => r.member && !r.skipReason).length} member, ${rows.filter((r) => !r.member && !r.skipReason).length} belum daftar, ${rows.filter((r) => r.skipReason).length} dilewati`,
-          ...rows.map(line),
+          ...rows.map(previewLine),
           "",
           "Belum disimpan. Panggil import_activity dengan data yang sama untuk membuat activity.",
         ].join("\n"),
@@ -200,6 +338,153 @@ export const TOOLS = [
       const res = await setSessionCoverFromKuy(id, args.cover_url);
       if (!res.ok) return text(res.error, true);
       return text(`Foto cover dipasang di "${res.title}".\nBuka di admin: ${PUBLIC_SITE_URL}/admin/activities/${id}`);
+    },
+  },
+  {
+    name: "list_activities",
+    description:
+      "Cari activity yang sudah ada di Slay Club (mis. hasil import_activity) berdasarkan tanggal, judul, atau slug. Mengembalikan id, slug, judul, tanggal & jam, venue, harga, kuota, peserta, status, toggle Booking via Kuyy & link Kuy. Tanpa filter = activity mulai hari ini.",
+    schema: listInput,
+    run: async (args: z.infer<typeof listInput>): Promise<ToolResult> => {
+      const { total, rows } = await findActivities(args);
+      if (!rows.length) return text("Tidak ada activity yang cocok.");
+      const lines = rows.map(
+        (r) =>
+          `- ${r.title}\n  id: ${r.id} · slug: ${r.slug ?? "-"}\n  ${r.date} ${r.start}–${r.end} WIB · ${r.venue} · ${r.type} · Rp${r.price.toLocaleString("id-ID")} · kuota ${r.capacity} (terisi ${r.booked}) · ${r.status}\n  Booking: ${r.bookViaKuy ? `via Kuyy${r.kuyUrl ? ` (${r.kuyUrl})` : " (halaman Soslay di Kuyy)"}` : "langsung di website"}${r.tripActivity ? " · activity trip" : ""}`,
+      );
+      return text([`${total} activity cocok${total > rows.length ? ` (tampil ${rows.length})` : ""}:`, ...lines].join("\n"));
+    },
+  },
+  {
+    name: "update_activity",
+    description:
+      "Ubah activity yang sudah ada (patch parsial: field yang tidak dikirim tidak berubah). Aturan & penyimpanan sama dengan form edit activity di admin. Cari activity-nya dulu dengan list_activities, panggil dengan dry_run true untuk menunjukkan perubahan ke admin, lalu simpan setelah admin setuju. Foto cover → set_activity_cover; peserta, host & crew tidak diubah di sini.",
+    schema: updateInput,
+    run: async (args: UpdateArgs): Promise<ToolResult> => {
+      const id = await resolveActivityId(args.activity);
+      const session = id ? await getSession(id) : null;
+      if (!session) return text(`Activity "${args.activity}" tidak ditemukan — cari dulu dengan list_activities.`, true);
+      const before = sessionInputFrom(session);
+      const after = await patched(before, args);
+      if ("error" in after) return text(after.error, true);
+      // Cek yang sama dengan form edit sebelum Simpan (saveSession mengecek ulang) — supaya dry run juga menolak.
+      if (after.capacity < session.booked) return text(`Sudah ada ${session.booked} peserta terdaftar — kuota minimal ${session.booked}.`, true);
+      if (!(wibAt(after.date, after.end) > wibAt(after.date, after.start))) return text("Jam selesai harus setelah jam mulai.", true);
+      const changes = describeChanges(before, after);
+      const head = `Activity: ${session.title}\nBuka di admin: ${PUBLIC_SITE_URL}/admin/activities/${session.id}`;
+      if (!changes.length) return text(`${head}\nTidak ada perubahan — semua nilai sudah sama.`);
+      if (args.dry_run) return text([head, "Perubahan (BELUM disimpan):", ...changes, "", "Panggil update_activity lagi tanpa dry_run untuk menyimpan."].join("\n"));
+      const res = await saveSession(after);
+      if (!res.ok) return text(res.error, true);
+      return text([head, "Disimpan:", ...changes, res.message].join("\n"));
+    },
+  },
+  {
+    name: "list_participants",
+    description: "Daftar peserta activity (member / ghost, sumber, status bayar, check-in, dan apakah bisa dihapus). Activity dicari dengan id, slug, atau link.",
+    schema: z.object({ activity: z.string().min(1).describe(ACTIVITY_REF) }),
+    run: async (args: { activity: string }): Promise<ToolResult> => {
+      const s = await loadActivity(args.activity);
+      if ("content" in s) return s;
+      // Angka terisi yang sama dengan list_activities & admin (termasuk tamu yang dibawa peserta).
+      const head = `${s.title} · terisi ${s.booked}/${s.capacity}${s.waitlisted ? ` + ${s.waitlisted} waitlist` : ""} · ${s.participants.length} nama di daftar\n${adminLink(s.id)}`;
+      if (!s.participants.length) return text(`${head}\nBelum ada peserta.`);
+      return text([head, ...s.participants.map((p) => participantLine(s, p))].join("\n"));
+    },
+  },
+  {
+    name: "add_participant",
+    description:
+      "Tambah satu peserta ke activity: member Slay Club (cari dengan ID Soslay / Kuy ID / nomor HP / nama) atau tamu yang belum daftar (full_name + phone → ghost member). Aturan sama dengan tombol Tambah peserta di admin: dicatat bayar Manual, nominal = harga activity, belum bayar; activity yang sudah selesai → langsung tercatat hadir. Banyak peserta dari file Kuyy → import_participants.",
+    schema: addInput,
+    run: async (args: z.infer<typeof addInput>): Promise<ToolResult> => {
+      const s = await loadActivity(args.activity);
+      if ("content" in s) return s;
+      const head = `Activity: ${s.title}\n${adminLink(s.id)}`;
+      const query = args.member?.trim();
+      if (query) {
+        const found = await lookupParticipant(s.id, query);
+        if (!found.ok) return text(found.error, true);
+        let member = found.result.found === "member" ? found.result.member : null;
+        if (!member) {
+          // Nomor HP yang bukan milik member (mis. ghost / tamu) → jalur tamu, bukan cari nama.
+          // Hanya yang jelas berformat nomor HP (0… / 62… / +62…) — Kuy ID / Reclub ID angka bukan nomor HP.
+          if (/^(\+?62|0)/.test(query.replace(/[\s-]/g, "")) && normalizeIndoPhone(query)) return text(`Nomor ${query} belum terdaftar sebagai member Slay Club. Kalau dia tamu / belum daftar, tambahkan dengan full_name + phone (nomor ini) — ghost member lama dengan nomor yang sama dipakai ulang.`, true);
+          if (/^[\d\s-]+$/.test(query)) return text(`ID "${query}" tidak ditemukan sebagai ID Soslay / Kuy ID / Reclub ID member. Cek lagi ID-nya, atau cari dengan nama / nomor HP.`, true);
+          // Bukan ID / nomor → cari nama (sama dengan saran member di admin).
+          const byName = await searchMembers(query, 8);
+          if (!byName.length) return text(`Member "${query}" tidak ditemukan. Kalau dia belum daftar, tambahkan sebagai tamu (full_name + phone).`, true);
+          // Cocok lewat potongan nama ("Rina" → "Marina Kusuma") tidak pernah langsung disimpan: admin memilih,
+          // lalu disimpan dengan ID Soslay-nya. Satu kandidat di dry run → ditampilkan seperti biasa di bawah.
+          if (byName.length > 1 || !args.dry_run) {
+            const options = byName.map((m) => `- ${m.fullName} · ${m.memberCode}${m.kuyId ? ` · Kuy ${m.kuyId}` : ""}`).join("\n");
+            return text(`${byName.length > 1 ? `Ada ${byName.length} member yang cocok` : "Cocok lewat nama"} dengan "${query}":\n${options}\nBelum disimpan — pastikan ke admin, lalu panggil lagi dengan member = ID Soslay-nya.`, true);
+          }
+          member = byName[0];
+        }
+        if (s.participants.some((p) => p.memberId === member.id)) return text(`${member.fullName} sudah terdaftar di activity ini.`, true);
+        if (args.dry_run) {
+          const how = member.matchedBy === "nama" ? `cocok lewat nama — simpan dengan member = "${member.memberCode}"` : `cocok via ${member.matchedBy}`;
+          return text(`${head}\nAkan ditambahkan: ${member.fullName} (${member.memberCode}, ${how}).\nBelum disimpan — panggil lagi tanpa dry_run.`);
+        }
+        const res = await addParticipantManual(s.id, { memberId: member.id });
+        return res.ok ? text(`${head}\n${res.message}`) : text(res.error, true);
+      }
+      const fullName = args.full_name?.trim() ?? "";
+      if (!fullName || !args.phone?.trim()) return text("Isi member (ID Soslay / Kuy ID / nomor HP / nama), atau full_name + phone untuk tamu yang belum daftar.", true);
+      if (args.dry_run) return text(`${head}\nAkan ditambahkan: ${fullName} (${args.phone.trim()}) sebagai tamu / ghost member — kalau nomor HP-nya ternyata terdaftar, dicatat sebagai member itu.\nBelum disimpan — panggil lagi tanpa dry_run.`);
+      const res = await addParticipantManual(s.id, { fullName, phone: args.phone, email: args.email ?? "" });
+      return res.ok ? text(`${head}\n${res.message}`) : text(res.error, true);
+    },
+  },
+  {
+    name: "import_participants",
+    description:
+      "Tambah / perbarui banyak peserta activity yang sudah ada dari daftar Kuyy (sama dengan Import XLSX dari Kuy di activity: dicocokkan ke member, belum daftar jadi ghost member, impor ulang memperbarui per nomor registrasi). Panggil dengan dry_run true dulu dan tunjukkan hasilnya ke admin.",
+    schema: importInput,
+    run: async (args: z.infer<typeof importInput>): Promise<ToolResult> => {
+      const s = await loadActivity(args.activity);
+      if ("content" in s) return s;
+      const rows = args.participants.map(toRowInput);
+      const head = `Activity: ${s.title}\n${adminLink(s.id)}`;
+      if (args.dry_run) {
+        const res = await previewKuyRows(s.id, s.title, rows);
+        if (!res.ok) return text(res.error, true);
+        const list = res.preview.rows;
+        return text(
+          [
+            head,
+            `Peserta: ${list.filter((r) => r.member && !r.skipReason).length} member, ${list.filter((r) => !r.member && !r.skipReason).length} belum daftar, ${list.filter((r) => r.skipReason).length} dilewati`,
+            ...list.map(previewLine),
+            "",
+            "Belum disimpan. Panggil import_participants lagi tanpa dry_run untuk menyimpan.",
+          ].join("\n"),
+        );
+      }
+      const res = await importKuyRows(s.id, rows);
+      return res.ok ? text(`${head}\n${res.message}`) : text(res.error, true);
+    },
+  },
+  {
+    name: "remove_participant",
+    description:
+      "Hapus peserta dari activity (satu atau beberapa). Default hanya menampilkan siapa yang akan dihapus; hapus sungguhan dengan confirm true SETELAH admin setuju. Aturan sama dengan tombol hapus di admin: yang sudah check-in, masuk line-up / skor, pembeli paket trip, atau (activity selesai) bukan tambahan admin tidak bisa dihapus.",
+    schema: removeInput,
+    run: async (args: z.infer<typeof removeInput>): Promise<ToolResult> => {
+      const s = await loadActivity(args.activity);
+      if ("content" in s) return s;
+      const res = pickParticipants(s, args.participants);
+      if ("error" in res) return text(res.error, true);
+      const locked = res.picked.flatMap((p) => {
+        const lock = removeLock(s, p);
+        return lock ? [`- ${p.name}: ${lock}`] : [];
+      });
+      if (locked.length) return text(`Tidak ada yang dihapus — peserta ini tidak bisa dihapus:\n${locked.join("\n")}`, true);
+      const head = `Activity: ${s.title}\n${adminLink(s.id)}`;
+      const names = res.picked.map((p) => `- ${p.name}${p.memberCode ? ` (${p.memberCode})` : ""}`);
+      if (!args.confirm) return text([head, `Akan dihapus (${names.length}):`, ...names, "", "Belum dihapus. Tunjukkan ke admin; setelah setuju panggil lagi dengan confirm true."].join("\n"));
+      const done = await removeParticipants(s.id, res.picked.map((p) => ({ id: p.id, memberId: p.memberId })));
+      return done.ok ? text(`${head}\n${done.message}`) : text(done.error, true);
     },
   },
 ] as const;
