@@ -386,8 +386,8 @@ export const TOOLS = [
     run: async (args: { activity: string }): Promise<ToolResult> => {
       const s = await loadActivity(args.activity);
       if ("content" in s) return s;
-      const registered = s.participants.filter((p) => p.status !== "waitlisted").length;
-      const head = `${s.title} · ${registered}/${s.capacity} peserta${registered < s.participants.length ? ` + ${s.participants.length - registered} waitlist` : ""}\n${adminLink(s.id)}`;
+      // Angka terisi yang sama dengan list_activities & admin (termasuk tamu yang dibawa peserta).
+      const head = `${s.title} · terisi ${s.booked}/${s.capacity}${s.waitlisted ? ` + ${s.waitlisted} waitlist` : ""} · ${s.participants.length} nama di daftar\n${adminLink(s.id)}`;
       if (!s.participants.length) return text(`${head}\nBelum ada peserta.`);
       return text([head, ...s.participants.map((p) => participantLine(s, p))].join("\n"));
     },
@@ -408,7 +408,9 @@ export const TOOLS = [
         let member = found.result.found === "member" ? found.result.member : null;
         if (!member) {
           // Nomor HP yang bukan milik member (mis. ghost / tamu) → jalur tamu, bukan cari nama.
-          if (normalizeIndoPhone(query)) return text(`Nomor ${query} belum terdaftar sebagai member Slay Club. Kalau dia tamu / belum daftar, tambahkan dengan full_name + phone (nomor ini) — ghost member lama dengan nomor yang sama dipakai ulang.`, true);
+          // Hanya yang jelas berformat nomor HP (0… / 62… / +62…) — Kuy ID / Reclub ID angka bukan nomor HP.
+          if (/^(\+?62|0)/.test(query.replace(/[\s-]/g, "")) && normalizeIndoPhone(query)) return text(`Nomor ${query} belum terdaftar sebagai member Slay Club. Kalau dia tamu / belum daftar, tambahkan dengan full_name + phone (nomor ini) — ghost member lama dengan nomor yang sama dipakai ulang.`, true);
+          if (/^[\d\s-]+$/.test(query)) return text(`ID "${query}" tidak ditemukan sebagai ID Soslay / Kuy ID / Reclub ID member. Cek lagi ID-nya, atau cari dengan nama / nomor HP.`, true);
           // Bukan ID / nomor → cari nama (sama dengan saran member di admin).
           const byName = await searchMembers(query, 8);
           if (!byName.length) return text(`Member "${query}" tidak ditemukan. Kalau dia belum daftar, tambahkan sebagai tamu (full_name + phone).`, true);

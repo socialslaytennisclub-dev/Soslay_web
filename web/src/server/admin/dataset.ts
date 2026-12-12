@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { cache } from "react";
 import { products as catalog } from "@/content/products";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { currentActor, type Actor } from "@/lib/supabase/actor";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { closeExpiredSessions } from "@/server/close-sessions";
 import * as demo from "./demo-data";
@@ -446,7 +447,24 @@ export function invalidateDataset() {
   liveCache.clear();
 }
 
+/**
+ * MCP (Claude, runAsActor): tidak memakai cache lintas request — simpan lewat MCP menulis seluruh isian
+ * form, jadi data basi bisa menimpa perubahan admin. Dimuat segar sekali per panggilan alat (objek Actor
+ * dibuat per request), tanpa mengosongkan cache admin lain.
+ */
+const actorLoads = new WeakMap<Actor, Promise<Dataset>>();
+
 async function cachedLive(): Promise<Dataset> {
+  const actor = currentActor();
+  if (actor) {
+    let load = actorLoads.get(actor);
+    if (!load) {
+      load = loadLive();
+      actorLoads.set(actor, load);
+      load.catch(() => actorLoads.get(actor) === load && actorLoads.delete(actor));
+    }
+    return load;
+  }
   const session = await getAdminSession();
   if (session.mode !== "live") return loadLive();
   const key = session.userId;

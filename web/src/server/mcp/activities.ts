@@ -1,7 +1,7 @@
 import "server-only";
 import { wibAt, wibParts } from "@/lib/format";
 import type { SessionInput } from "@/server/admin/actions/sessions";
-import { getDataset, invalidateDataset, type DataSession } from "@/server/admin/dataset";
+import { getDataset, type DataSession } from "@/server/admin/dataset";
 import { toRow } from "@/server/admin/session-rows";
 import type { SessionDetail } from "@/server/admin/types";
 
@@ -11,15 +11,7 @@ import type { SessionDetail } from "@/server/admin/types";
  * (sama dengan SessionEditor), field yang dikirim Claude ditimpa, lalu disimpan lewat saveSession.
  */
 
-/**
- * Data admin di-cache per akun ±20 detik per instance server (dataset.ts). Simpan lewat aksi admin membersihkan
- * cache instance itu saja — panggilan MCP berikutnya bisa jatuh ke instance lain, jadi alat MCP yang membaca
- * activity / peserta selalu memuat ulang.
- */
-async function freshDataset() {
-  invalidateDataset();
-  return getDataset();
-}
+// Data segar: panggilan MCP (runAsActor) tidak memakai cache dataset lintas request (lihat cachedLive di dataset.ts).
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
@@ -31,7 +23,7 @@ export async function resolveActivityId(ref: string): Promise<string | null> {
   const last = raw.replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop() ?? "";
   if (!last) return null;
   const slug = last.toLowerCase();
-  const { sessions } = await freshDataset();
+  const { sessions } = await getDataset();
   // ID persis (mode demo memakai ID bukan UUID), lalu slug.
   return sessions.find((s) => s.id === last)?.id ?? sessions.find((s) => s.slug?.toLowerCase() === slug)?.id ?? null;
 }
@@ -40,7 +32,7 @@ export type ActivityFilter = { date?: string; date_from?: string; date_to?: stri
 
 /** Activity yang cocok, urut jadwal. Tanpa filter tanggal (dari / sampai) & teks → mulai hari ini (WIB). */
 export async function findActivities(f: ActivityFilter) {
-  const d = await freshDataset();
+  const d = await getDataset();
   const q = f.query?.trim().toLowerCase();
   // Default "mulai hari ini" hanya tanpa filter apa pun — date_to saja = semua activity sampai tanggal itu.
   const from = f.date ?? f.date_from ?? (q || f.date_to ? undefined : wibParts(d.now).date);
