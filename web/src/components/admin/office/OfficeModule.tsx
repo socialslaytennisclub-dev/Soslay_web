@@ -24,7 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
 import { STATUS_LABEL, SMALL_MEETING_MAX, ownerChatActive, ownerMeetingActive, type AgentStatus, type OfficeAgent, type OfficeAgentStatus, type OfficeData, type OfficeSession, type RoomId } from "@/lib/office/types";
 import type { Pose } from "./Chibi";
@@ -41,6 +41,58 @@ const OfficeScene = dynamic(() => import("./OfficeScene"), {
 const Scene = memo(function Scene(props: SceneProps) {
   return <OfficeScene {...props} />;
 });
+
+/** Kotak pesan di area 3D (dipakai saat scene gagal / WebGL tidak ada). */
+function SceneMessage({ title, detail, error, onRetry }: { title: string; detail: string; error?: string; onRetry?: () => void }) {
+  return (
+    <div className={styles.sceneLoading} role="alert">
+      <div className={styles.sceneError}>
+        <strong>{title}</strong>
+        <span>{detail}</span>
+        {error && <code>{error}</code>}
+        {onRetry && (
+          <button type="button" onClick={onRetry}>
+            Muat ulang
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Pengaman tampilan 3D: error di scene (mis. konteks WebGL gagal dibuat) tidak menjatuhkan seluruh halaman Kantor. */
+class SceneBoundary extends Component<{ children: ReactNode }, { message: string | null }> {
+  state = { message: null as string | null };
+  static getDerivedStateFromError(error: unknown) {
+    // Simpan teksnya (bukan nilai yang dilempar): null/undefined pun tetap dianggap gagal.
+    const message = error instanceof Error ? error.message : String(error);
+    return { message: message || "Error tanpa pesan" };
+  }
+  componentDidCatch(error: unknown) {
+    console.error("[Kantor] tampilan 3D gagal:", error);
+  }
+  render() {
+    if (this.state.message === null) return this.props.children;
+    // Muat ulang halaman penuh: import scene yang gagal (mis. chunk) tidak akan dicoba ulang dengan reset state saja.
+    return <SceneMessage title="Tampilan 3D kantor gagal dimuat." detail="Status tim di panel kanan tetap bisa dibaca." error={this.state.message} onRetry={() => window.location.reload()} />;
+  }
+}
+
+/** WebGL 2 tersedia? (three.js r163+ tidak mendukung WebGL 1). Dicek sekali, konteks uji langsung dilepas. */
+let webglCache: boolean | null = null;
+function webglAvailable() {
+  if (webglCache === null) {
+    try {
+      const gl = document.createElement("canvas").getContext("webgl2");
+      webglCache = Boolean(gl);
+      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      webglCache = false;
+    }
+  }
+  return webglCache;
+}
+const noSubscribe = () => () => {};
 
 const ROOM_ICON: Record<RoomId | "kantor", LucideIcon> = {
   kantor: Building2,
@@ -98,6 +150,8 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
   const [data, setData] = useState(initial);
   const now = useClock(sim, 2000);
   const ready = now > 0;
+  // null di server & saat hidrasi (markup sama), lalu hasil cek di browser.
+  const webgl = useSyncExternalStore(noSubscribe, webglAvailable, () => null);
   const [focus, setFocus] = useState<RoomId | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [gathered, setGathered] = useState(false);
@@ -323,8 +377,9 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
             </>
           ) : (
             <>
-              <span>· Diperbarui {data.updatedAt ? fmtTime(data.updatedAt) : "–"} WIB</span>
-              <span>· {presentCount} karakter</span>
+              <span>{data.updatedAt ? `· Diperbarui ${fmtTime(data.updatedAt)} WIB` : "· Belum ada laporan"}</span>
+              {/* Jumlah baru dihitung setelah jam browser siap — sebelum itu jangan tampilkan "0 karakter". */}
+              {ready && <span>· {presentCount} karakter</span>}
             </>
           )}
           {sim.start !== null || sim.speed !== 1 ? <span className={styles.simChip}>Simulasi {wibClock(now)}</span> : null}
@@ -337,7 +392,18 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
         {data.demo && <p className={styles.demoChip}>Status contoh — routine Claude Duet belum mengirim data</p>}
 
         <div className={cx(styles.canvasWrap, !focus && styles.overview)}>
-          {ready && <Scene {...sceneProps} />}
+          {ready &&
+            webgl !== null &&
+            (webgl ? (
+              <SceneBoundary>
+                <Scene {...sceneProps} />
+              </SceneBoundary>
+            ) : (
+              <SceneMessage
+                title="Browser ini tidak mendukung tampilan 3D (WebGL 2)."
+                detail="Status tim di panel kanan tetap bisa dibaca. Coba Chrome atau Safari terbaru, atau aktifkan akselerasi grafis."
+              />
+            ))}
 
           <div className={styles.overlay} aria-hidden={false}>
             {ROOM_ORDER.filter((id) => id !== "lapangan").map((id) => {
