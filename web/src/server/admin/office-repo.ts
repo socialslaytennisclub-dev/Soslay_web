@@ -181,13 +181,16 @@ async function loadSessions(): Promise<{ live: OfficeSession | null; upcoming: O
 export async function getOfficeData(): Promise<OfficeData> {
   const now = new Date();
   const [live, sessions] = await Promise.all([loadLive().catch(() => null), loadSessions()]);
-  const demo = !live || live.statuses.length === 0;
+  // Status contoh HANYA tanpa database (demo lokal). Di production tabel yang belum terisi (atau gagal dibaca)
+  // berarti "belum ada laporan": tanpa tugas, tanpa lembur — bukan tugas contoh yang tampak sungguhan.
+  // OFFICE_SIMULATE_EMPTY=1 (hanya untuk tes lokal): tiru production yang tabelnya belum terisi.
+  const demo = (!isSupabaseConfigured || !hasServiceRoleKey()) && process.env.OFFICE_SIMULATE_EMPTY !== "1";
   const demoData = demo ? demoStatuses(now) : null;
   return {
     agents: live?.agents ?? DEFAULT_ROSTER,
-    statuses: demoData?.statuses ?? live!.statuses,
-    log: demoData?.log ?? live!.log,
-    updatedAt: demoData?.updatedAt ?? live!.updatedAt,
+    statuses: demoData?.statuses ?? live?.statuses ?? [],
+    log: demoData?.log ?? live?.log ?? [],
+    updatedAt: demoData?.updatedAt ?? live?.updatedAt ?? null,
     liveSession: sessions.live,
     sessions: sessions.upcoming,
     mainChannelUrl: live?.mainChannelUrl ?? null,

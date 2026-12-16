@@ -24,7 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
 import { STATUS_LABEL, SMALL_MEETING_MAX, ownerChatActive, ownerMeetingActive, type AgentStatus, type OfficeAgent, type OfficeAgentStatus, type OfficeData, type OfficeSession, type RoomId } from "@/lib/office/types";
 import type { Pose } from "./Chibi";
@@ -41,6 +41,42 @@ const OfficeScene = dynamic(() => import("./OfficeScene"), {
 const Scene = memo(function Scene(props: SceneProps) {
   return <OfficeScene {...props} />;
 });
+
+/** Pengaman tampilan 3D: error di scene (mis. WebGL tidak tersedia) tidak menjatuhkan seluruh halaman Kantor. */
+class SceneBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error) {
+    console.error("[Kantor] tampilan 3D gagal:", error);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className={styles.sceneLoading} role="alert">
+        <div className={styles.sceneError}>
+          <strong>Tampilan 3D kantor gagal dimuat.</strong>
+          <span>Status tim di panel kanan tetap bisa dibaca.</span>
+          <code>{this.state.error.message || String(this.state.error)}</code>
+          <button type="button" onClick={() => this.setState({ error: null })}>
+            Coba lagi
+          </button>
+        </div>
+      </div>
+    );
+  }
+}
+
+/** Browser bisa membuat konteks WebGL? (tanpa itu Canvas three.js langsung error). */
+function webglAvailable() {
+  try {
+    const c = document.createElement("canvas");
+    return Boolean(c.getContext("webgl2") || c.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
 
 const ROOM_ICON: Record<RoomId | "kantor", LucideIcon> = {
   kantor: Building2,
@@ -98,6 +134,7 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
   const [data, setData] = useState(initial);
   const now = useClock(sim, 2000);
   const ready = now > 0;
+  const [webgl] = useState(() => typeof document === "undefined" || webglAvailable());
   const [focus, setFocus] = useState<RoomId | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [gathered, setGathered] = useState(false);
@@ -319,12 +356,13 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
             <>
               <span>· Malam</span>
               <span>· {wibClock(now)} WIB</span>
-              <span>· {overtimeCount} lembur</span>
+              {ready && <span>· {overtimeCount} lembur</span>}
             </>
           ) : (
             <>
-              <span>· Diperbarui {data.updatedAt ? fmtTime(data.updatedAt) : "–"} WIB</span>
-              <span>· {presentCount} karakter</span>
+              <span>{data.updatedAt ? `· Diperbarui ${fmtTime(data.updatedAt)} WIB` : "· Belum ada laporan"}</span>
+              {/* Jumlah baru dihitung setelah jam browser siap — sebelum itu jangan tampilkan "0 karakter". */}
+              {ready && <span>· {presentCount} karakter</span>}
             </>
           )}
           {sim.start !== null || sim.speed !== 1 ? <span className={styles.simChip}>Simulasi {wibClock(now)}</span> : null}
@@ -337,7 +375,19 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
         {data.demo && <p className={styles.demoChip}>Status contoh — routine Claude Duet belum mengirim data</p>}
 
         <div className={cx(styles.canvasWrap, !focus && styles.overview)}>
-          {ready && <Scene {...sceneProps} />}
+          {ready &&
+            (webgl ? (
+              <SceneBoundary>
+                <Scene {...sceneProps} />
+              </SceneBoundary>
+            ) : (
+              <div className={styles.sceneLoading} role="alert">
+                <div className={styles.sceneError}>
+                  <strong>Browser ini tidak mendukung tampilan 3D (WebGL).</strong>
+                  <span>Status tim di panel kanan tetap bisa dibaca. Coba Chrome atau Safari terbaru, atau aktifkan akselerasi grafis.</span>
+                </div>
+              </div>
+            ))}
 
           <div className={styles.overlay} aria-hidden={false}>
             {ROOM_ORDER.filter((id) => id !== "lapangan").map((id) => {
