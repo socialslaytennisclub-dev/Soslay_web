@@ -29,7 +29,7 @@ import { cx } from "@/lib/cx";
 import { STATUS_LABEL, SMALL_MEETING_MAX, ownerChatActive, ownerMeetingActive, type AgentStatus, type OfficeAgent, type OfficeAgentStatus, type OfficeData, type OfficeSession, type RoomId } from "@/lib/office/types";
 import type { Pose } from "./Chibi";
 import { DESKS, MEETING_CENTER, ROOMS, ROOM_ORDER, TOWNHALL_STAGE, rectCenter, type Place } from "./layout";
-import { daylight, overtimeReasons, presentAgents, receptionistPresent, scheduledArrival, wibClock, wibMinutes, type OvertimeReason } from "./schedule";
+import { daylight, overtimeReasons, presentAgents, receptionistPresent, scheduledArrival, waitsForOwner, wibClock, wibMinutes, type OvertimeReason } from "./schedule";
 import { createStore } from "./store";
 import type { SceneProps } from "./OfficeScene";
 import styles from "./Office.module.css";
@@ -111,7 +111,7 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
   useEffect(() => {
     const id = setInterval(async () => {
       const res = await fetch("/api/admin/office", { cache: "no-store" }).catch(() => null);
-      if (res?.ok) setData(await res.json());
+      if (res?.ok) await res.json().then(setData, () => null);
     }, 60_000);
     return () => clearInterval(id);
   }, []);
@@ -155,12 +155,15 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
   // Yang ngobrol / ikut meeting selalu ada di kantor (datang dulu bila belum).
   const forced = useMemo(() => {
     const s = new Set(chatting);
+    // Owner ikut hadir saat ada yang ngobrol dengannya (mis. malam hari), supaya tidak ngobrol di meja kosong.
+    const ownerId = data.agents.find((a) => a.owner && a.active)?.id;
+    if (chatting.size && ownerId) s.add(ownerId);
     if (ownerMeet) {
       ownerMeet.ids.forEach((id) => s.add(id));
       if (ownerMeet.ownerId) s.add(ownerMeet.ownerId);
     }
     return s;
-  }, [chatting, ownerMeet]);
+  }, [chatting, ownerMeet, data.agents]);
   // Kunci per 15 detik jam halaman → jadwal dihitung ulang tanpa merender scene tiap detik.
   const minuteKey = Math.floor(minutes * 4);
   const present = useMemo(() => (ready ? presentAgents(data.agents, statuses, minuteKey / 4, forced) : new Set<string>()), [ready, data.agents, statuses, minuteKey, forced]);
@@ -276,7 +279,7 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
     return n;
   };
   const waitingIn = (id: RoomId) =>
-    data.agents.some((a) => a.active && a.room === id && statuses.get(a.id)?.status === "waiting");
+    data.agents.some((a) => a.active && a.room === id && waitsForOwner(statuses.get(a.id)));
   const overtimeIn = (id: RoomId) => [...places.entries()].some(([aid, p]) => roomOfPlace(p) === id && overtimeWhy.has(aid));
 
   const nextSession = data.sessions.find((x) => x.id !== live?.id);
@@ -748,7 +751,8 @@ function Inspector({ data, selected, focus, statuses, agentById, places, live, p
 
   // Bawaan: kartu owner + siapa yang menunggu kamu.
   const owner = data.agents.find((a) => a.owner);
-  const waiting = data.agents.filter((a) => a.active && statuses.get(a.id)?.status === "waiting");
+  // Sama dengan aturan lembur: status waiting ATAU masih ada tugas yang menunggu owner.
+  const waiting = data.agents.filter((a) => a.active && waitsForOwner(statuses.get(a.id)));
   const totalWaiting = waiting.reduce((n, a) => n + (statuses.get(a.id)?.counts.waiting || 1), 0);
   const ownerStatus = owner ? statuses.get(owner.id) : undefined;
   return (

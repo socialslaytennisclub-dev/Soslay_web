@@ -1,8 +1,8 @@
 import "server-only";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabaseAdminClient, hasServiceRoleKey } from "@/lib/supabase/admin";
-import { DEFAULT_ROSTER, ROSTER_LOOK } from "@/lib/office/roster";
-import type { AgentStatus, OfficeAgent, OfficeAgentStatus, OfficeData, OfficeLogEntry, OfficeSession, OwnerMeeting, RoomId } from "@/lib/office/types";
+import { DEFAULT_ROSTER } from "@/lib/office/roster";
+import { AGENT_STATUSES, type AgentStatus, type OfficeAgent, type OfficeAgentStatus, type OfficeData, type OfficeLogEntry, type OfficeSession, type OwnerMeeting, type RoomId } from "@/lib/office/types";
 import { getDataset } from "./dataset";
 
 /**
@@ -14,7 +14,6 @@ import { getDataset } from "./dataset";
  */
 
 const ROOMS: RoomId[] = ["lobi", "owner", "meeting", "townhall", "operasional", "produk", "development", "lapangan"];
-const STATUSES: AgentStatus[] = ["waiting", "review", "working", "blocked", "idle"];
 
 /** Slot update routine terakhir (09, 12, 15, 18, 21 WIB) sebelum `now` — untuk status contoh. */
 function lastSlot(now: Date) {
@@ -126,12 +125,12 @@ async function loadLive(): Promise<LiveData | null> {
       owner: r.is_owner,
       routine: fallback?.routine,
       duties: fallback?.duties,
-      look: ROSTER_LOOK.get(r.id) ?? fallback?.look ?? DEFAULT_ROSTER[2].look,
+      look: fallback?.look ?? DEFAULT_ROSTER[2].look,
     };
   });
   const statuses: OfficeAgentStatus[] = ((statusRes.data ?? []) as StatusRow[]).map((r) => ({
     agentId: r.agent_id,
-    status: (STATUSES as string[]).includes(r.status) ? (r.status as AgentStatus) : "idle",
+    status: (AGENT_STATUSES as readonly string[]).includes(r.status) ? (r.status as AgentStatus) : "idle",
     bubble: r.bubble,
     counts: { working: 0, waiting: 0, review: 0, blocked: 0, ...(r.counts ?? {}) },
     summary: (r.summary ?? []).slice(0, 3),
@@ -145,7 +144,7 @@ async function loadLive(): Promise<LiveData | null> {
   const log: OfficeLogEntry[] = ((logRes.data ?? []) as { agent_id: string; at: string; status: string; bubble: string }[]).map((r) => ({
     agentId: r.agent_id,
     at: r.at,
-    status: (STATUSES as string[]).includes(r.status) ? (r.status as AgentStatus) : "idle",
+    status: (AGENT_STATUSES as readonly string[]).includes(r.status) ? (r.status as AgentStatus) : "idle",
     bubble: r.bubble,
   }));
   const updatedAt = statuses.reduce<string | null>((max, s) => (!max || s.updatedAt > max ? s.updatedAt : max), null);

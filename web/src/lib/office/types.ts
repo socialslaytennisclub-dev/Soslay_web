@@ -6,7 +6,9 @@
 export type RoomId = "lobi" | "owner" | "meeting" | "townhall" | "operasional" | "produk" | "development" | "lapangan";
 
 /** Status utama pegawai, urut prioritas (lihat rencana: nunggu kamu → siap dicek → kerja → terhambat → santai). */
-export type AgentStatus = "waiting" | "review" | "working" | "blocked" | "idle";
+/** Urutan prioritas: yang menunggu owner paling atas. */
+export const AGENT_STATUSES = ["waiting", "review", "working", "blocked", "idle"] as const;
+export type AgentStatus = (typeof AGENT_STATUSES)[number];
 
 export const STATUS_LABEL: Record<AgentStatus | "inactive" | "away", string> = {
   waiting: "Nunggu kamu",

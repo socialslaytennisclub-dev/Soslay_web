@@ -132,4 +132,3 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
   },
 ];
 
-export const ROSTER_LOOK = new Map(DEFAULT_ROSTER.map((a) => [a.id, a.look]));

@@ -702,14 +702,6 @@
   color: #474b60;
 }
 
-.task {
-  margin: 0;
-  padding: 10px 12px;
-  border-left: 3px solid #ef4444;
-  border-radius: 8px;
-  background: #fbfbfd;
-  font-size: 13.5px;
-}
 
 .timeline {
   display: flex;

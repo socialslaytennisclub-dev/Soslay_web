@@ -64,7 +64,9 @@ type MoveState = {
 const placeKey = (p: Place) => JSON.stringify(p.kind === "desk" ? { k: "desk", d: p.desk.id } : p);
 
 function useMaterials(look: AgentLook) {
-  return useMemo(() => {
+  // Kunci isi (bukan objek): data dimuat ulang tiap menit → objek look baru, warna sama.
+  const lookKey = JSON.stringify(look);
+  const out = useMemo(() => {
     const make = (c: string) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65 });
     const m = {
       skin: make(look.skin),
@@ -83,7 +85,11 @@ function useMaterials(look: AgentLook) {
     };
     const bases = Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.color.clone()])) as Record<keyof typeof m, THREE.Color>;
     return { m, bases };
-  }, [look]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookKey]);
+  // Lepas material lama dari GPU saat diganti / karakter hilang.
+  useEffect(() => () => Object.values(out.m).forEach((mat) => mat.dispose()), [out]);
+  return out;
 }
 
 export function Chibi({ id, look, place, pose, store, focus, onSelect, instant = true, fixed, phase = 0 }: Props) {
@@ -145,6 +151,7 @@ export function Chibi({ id, look, place, pose, store, focus, onSelect, instant =
     const midWalk = s.moving && s.steps.length > 0;
     if (placeKey(from) === key && !midWalk) return;
     let pts: Vec2[];
+    let walkBack = false;
     if (midWalk) {
       // Dialihkan di tengah jalan: lanjut/kembali ke HUB lewat titik jalur lama (tidak memotong tembok), baru ke tujuan baru.
       const here: Vec2 = [s.x, s.z];
@@ -153,7 +160,10 @@ export function Chibi({ id, look, place, pose, store, focus, onSelect, instant =
       const hubBehind = s.trail.lastIndexOf(HUB);
       if (hubAhead >= 0) pts = [here, ...ahead.slice(0, hubAhead + 1), ...fromHub(place).slice(1)];
       else if (hubBehind >= 0) pts = [here, ...s.trail.slice(hubBehind).reverse(), ...fromHub(place).slice(1)];
-      else pts = [here, ...[...s.trail].reverse(), ...route(s.origin, place).slice(1)];
+      else {
+        walkBack = true;
+        pts = [here, ...[...s.trail].reverse(), ...route(s.origin, place).slice(1)];
+      }
     } else {
       pts = route(from, place);
     }
@@ -165,7 +175,8 @@ export function Chibi({ id, look, place, pose, store, focus, onSelect, instant =
     s.visible = true;
     s.carry = from.kind === "out" || place.kind === "out";
     s.origin = midWalk ? s.origin : from;
-    s.trail = [pts[0]];
+    // Jalur lokal (tanpa HUB) yang dialihkan: simpan titik yang sudah dilewati supaya pengalihan berikutnya tetap bisa kembali ke asal.
+    s.trail = walkBack ? [...s.trail, pts[0]] : [pts[0]];
     s.current = place;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);

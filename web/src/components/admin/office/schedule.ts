@@ -8,7 +8,6 @@ import type { OfficeAgent, OfficeAgentStatus } from "@/lib/office/types";
  * Adegan datang/pulang mengikuti jam di halaman, bukan jadwal update status.
  */
 
-export const WORK_START = 9 * 60;
 export const WORK_END = 18 * 60;
 
 /** Menit sejak 00.00 WIB. */
