@@ -36,7 +36,7 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     roleShort: "PA",
     room: "operasional",
     channels: ["social-slay", "slay-agent-activity"],
-    channelUrl: null,
+    channelUrl: "https://claude.ai/messages/chan_012wh4DnJWyeo7irpVVNgzT2",
     active: true,
     look: { skin: "#f3c9a4", hair: "#241a1a", hairStyle: "long", shirt: "#ffffff", pants: "#2d3150", prop: "calendar" },
   },

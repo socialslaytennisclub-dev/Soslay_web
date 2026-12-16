@@ -61,3 +61,6 @@ insert into office_agents (id, name, role, role_short, room, channels, active, i
   ('raka', 'Raka', 'Video editor', 'Video editor', 'operasional', '{}', false, false, 7),
   ('nadia', 'Nadia', 'Product manager', 'PM', 'produk', '{}', false, false, 8),
   ('bima', 'Bima', 'UX designer', 'UX', 'produk', '{}', false, false, 9);
+
+-- Contoh pertama "Buka channel": Ara (social-slay). Link karakter lain menyusul.
+update office_agents set channel_url = 'https://claude.ai/messages/chan_012wh4DnJWyeo7irpVVNgzT2' where id = 'ara';
