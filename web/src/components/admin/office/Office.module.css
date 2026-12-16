@@ -960,3 +960,180 @@
     animation: none;
   }
 }
+
+/* ── "Sedang dikerjakan" ── */
+.statusTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef3ff;
+  color: #2a55d6;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.statusTag[data-tone="waiting"] { background: #fdecec; color: #c73333; }
+.statusTag[data-tone="review"] { background: #e7f7ef; color: #17845a; }
+.statusTag[data-tone="blocked"] { background: #fff6e0; color: #a0700a; }
+.statusTag[data-tone="idle"],
+.statusTag[data-tone="inactive"],
+.statusTag[data-tone="away"] { background: #f1f2f6; color: #6b7085; }
+
+.nowCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid #e6e9f2;
+  border-left: 4px solid #2a55d6;
+  border-radius: 12px;
+  background: #fbfcff;
+}
+
+.nowCard[data-tone="waiting"] { border-left-color: #ef4444; background: #fffafa; }
+.nowCard[data-tone="review"] { border-left-color: #34c27a; background: #f8fdfa; }
+.nowCard[data-tone="blocked"] { border-left-color: #f5b82e; background: #fffdf6; }
+.nowCard[data-tone="idle"] { border-left-color: #c5c9d6; background: #fbfbfd; }
+
+.nowHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nowHead small {
+  color: #8a8fa3;
+  font-size: 12px;
+}
+
+.nowTask {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.nowNote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #6b7085;
+  font-size: 12.5px;
+}
+
+.countChips,
+.roomSummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.countChips li,
+.roomSummary li {
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: #eef3ff;
+  color: #2a55d6;
+  font-size: 12px;
+}
+
+.countChips li[data-tone="waiting"],
+.roomSummary li[data-tone="waiting"] { background: #fdecec; color: #c73333; }
+.countChips li[data-tone="review"],
+.roomSummary li[data-tone="review"] { background: #e7f7ef; color: #17845a; }
+.countChips li[data-tone="blocked"],
+.roomSummary li[data-tone="blocked"] { background: #fff6e0; color: #a0700a; }
+.roomSummary li[data-tone="idle"] { background: #f1f2f6; color: #5b5f73; }
+
+.taskList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.taskList li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 12px;
+  border-left: 3px solid #2a55d6;
+  border-radius: 8px;
+  background: #fbfbfd;
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+
+.taskList li[data-tone="waiting"] { border-left-color: #ef4444; }
+.taskList li[data-tone="review"] { border-left-color: #34c27a; }
+.taskList li[data-tone="blocked"] { border-left-color: #f5b82e; }
+
+.taskLabel {
+  color: #8a8fa3;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.historyDay {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.historyDayLabel {
+  color: #8a8fa3;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.timelineTime {
+  width: 36px;
+  flex: none;
+  color: #8a8fa3;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.agentListHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.agentListHead strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agentTask {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: #2b2e3f;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.agentList button {
+  align-items: flex-start;
+  padding: 8px 6px;
+}
+
+.agentList button[data-dim] {
+  opacity: 0.6;
+}

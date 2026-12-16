@@ -506,21 +506,19 @@ function Inspector({ data, selected, focus, statuses, agentById, places, live, p
           </h2>
           <p className={styles.muted}>{agent.role}</p>
         </div>
-        {!agent.active ? (
+        {!agent.active && (
           <p className={styles.statusPill} data-tone="inactive">
             Belum aktif — belum punya channel
           </p>
-        ) : s ? (
-          <p className={styles.statusPill} data-tone={s.status}>
-            {STATUS_LABEL[s.status]}
-            {s.counts.waiting > 0 && `: ${s.counts.waiting}`}
-          </p>
-        ) : null}
+        )}
         {night && s?.overtime && present.has(agent.id) && (
           <p className={styles.statusPill} data-tone="overtime">
             <Moon size={14} aria-hidden /> Lembur{s.overtimeSince ? ` sejak ${fmtTime(s.overtimeSince)}` : ""}
           </p>
         )}
+        {agent.active && <NowCard status={s} away={away} beforeWork={minutes < 9 * 60} />}
+        {s && s.summary.length > 0 && <TaskList status={s} />}
+        {log.length > 0 && <History log={log} today={data.generatedAt} />}
         <dl className={styles.facts}>
           {agent.channels.length > 0 && (
             <div>
@@ -538,34 +536,6 @@ function Inspector({ data, selected, focus, statuses, agentById, places, live, p
             </dd>
           </div>
         </dl>
-        {s && s.counts.waiting > 0 && s.summary.length > 0 && (
-          <section className={styles.section}>
-            <h3>Nunggu kamu</h3>
-            {s.summary.slice(0, s.counts.waiting).map((line) => (
-              <p key={line} className={styles.task}>
-                {line}
-              </p>
-            ))}
-          </section>
-        )}
-        {log.length > 0 && (
-          <section className={styles.section}>
-            <h3>Yang sedang dikerjakan</h3>
-            <ol className={styles.timeline}>
-              {log.map((l) => (
-                <li key={`${l.at}${l.bubble}`}>
-                  <span className={styles.timelineDot} data-tone={l.status} />
-                  <span>
-                    <strong>{l.bubble}</strong>
-                    <small>
-                      {fmtDay(l.at)} · {fmtTime(l.at)}
-                    </small>
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </section>
-        )}
         <ChannelButton agent={agent} />
       </div>
     );
@@ -616,6 +586,7 @@ function Inspector({ data, selected, focus, statuses, agentById, places, live, p
         {focus === "townhall" && <p className={styles.muted}>Klik “Kumpul di town hall” di atas panggung untuk mengumpulkan semua tim dan menulis brief.</p>}
         {focus === "meeting" && <p className={styles.muted}>Pegawai dari tim berbeda duduk di sini saat berkoordinasi, lalu kembali ke mejanya.</p>}
         {focus === "lobi" && <p className={styles.muted}>Pegawai datang satu per satu sebelum 09.00 WIB dan pulang mulai 18.00 WIB lewat lobi.</p>}
+        <RoomSummary agents={list} statuses={statuses} present={present} />
         <AgentList agents={list} statuses={statuses} present={present} minutes={minutes} onSelect={onSelect} />
       </div>
     );
@@ -659,30 +630,188 @@ function Inspector({ data, selected, focus, statuses, agentById, places, live, p
       </dl>
       <section className={styles.section}>
         <h3>Tim hari ini</h3>
+        <RoomSummary agents={list.filter((a) => !a.owner)} statuses={statuses} present={present} />
         <AgentList agents={list.filter((a) => !a.owner)} statuses={statuses} present={present} minutes={minutes} onSelect={onSelect} />
       </section>
     </div>
   );
 }
 
+/** Teks tugas tanpa awalan label status ("Nunggu kamu: x" → "x"). */
+function taskText(bubble: string, status: AgentStatus) {
+  const prefix = `${STATUS_LABEL[status]}:`;
+  const t = bubble.toLowerCase().startsWith(prefix.toLowerCase()) ? bubble.slice(prefix.length).trim() : bubble;
+  return t ? t[0].toUpperCase() + t.slice(1) : bubble;
+}
+
+const COUNT_LABEL: [keyof OfficeAgentStatus["counts"], string][] = [
+  ["waiting", "nunggu kamu"],
+  ["review", "siap dicek"],
+  ["blocked", "terhambat"],
+  ["working", "dikerjakan"],
+];
+
+function CountChips({ counts }: { counts: OfficeAgentStatus["counts"] }) {
+  const items = COUNT_LABEL.filter(([k]) => counts[k] > 0);
+  if (!items.length) return null;
+  return (
+    <ul className={styles.countChips}>
+      {items.map(([k, label]) => (
+        <li key={k} data-tone={k}>
+          <strong>{counts[k]}</strong> {label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Kartu "Sekarang": status + tugas utama + jumlah tugas + waktu update. */
+function NowCard({ status: s, away, beforeWork }: { status: OfficeAgentStatus | undefined; away: boolean; beforeWork: boolean }) {
+  if (!s) {
+    return (
+      <div className={styles.nowCard} data-tone="idle">
+        <p className={styles.muted}>Belum ada laporan dari channel.</p>
+      </div>
+    );
+  }
+  return (
+    <div className={styles.nowCard} data-tone={s.status}>
+      <div className={styles.nowHead}>
+        <span className={styles.statusTag} data-tone={s.status}>
+          {STATUS_LABEL[s.status]}
+        </span>
+        <small>Diperbarui {fmtTime(s.updatedAt)} WIB</small>
+      </div>
+      <p className={styles.nowTask}>{taskText(s.bubble, s.status)}</p>
+      <CountChips counts={s.counts} />
+      {s.meeting && (
+        <p className={styles.nowNote}>
+          <Users size={13} aria-hidden /> Meeting: {s.meeting.reason}
+        </p>
+      )}
+      {away && <p className={styles.nowNote}>{beforeWork ? "Belum datang — mulai kerja 09.00 WIB" : "Sudah pulang — lanjut besok pagi"}</p>}
+    </div>
+  );
+}
+
+/** Daftar tugas: baris ringkasan diberi label sesuai urutan jumlah (nunggu → dicek → terhambat → dikerjakan). */
+function TaskList({ status: s }: { status: OfficeAgentStatus }) {
+  const tones: (keyof OfficeAgentStatus["counts"])[] = [];
+  for (const [k] of COUNT_LABEL) for (let i = 0; i < s.counts[k]; i++) tones.push(k);
+  return (
+    <section className={styles.section}>
+      <h3>Daftar tugas</h3>
+      <ul className={styles.taskList}>
+        {s.summary.map((line, i) => {
+          const tone = tones[i] ?? "working";
+          return (
+            <li key={line} data-tone={tone}>
+              <span className={styles.taskLabel}>{COUNT_LABEL.find(([k]) => k === tone)![1]}</span>
+              <span>{line}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function dayLabel(iso: string, today: string) {
+  const key = (x: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(x));
+  const t = new Date(key(today)).getTime();
+  const d = new Date(key(iso)).getTime();
+  const diff = Math.round((t - d) / 86_400_000);
+  return diff === 0 ? "Hari ini" : diff === 1 ? "Kemarin" : fmtDay(iso);
+}
+
+/** Riwayat status, dikelompokkan per hari. */
+function History({ log, today }: { log: { at: string; status: AgentStatus; bubble: string }[]; today: string }) {
+  const groups: { day: string; items: typeof log }[] = [];
+  for (const l of log) {
+    const day = dayLabel(l.at, today);
+    const g = groups[groups.length - 1];
+    if (g && g.day === day) g.items.push(l);
+    else groups.push({ day, items: [l] });
+  }
+  return (
+    <section className={styles.section}>
+      <h3>Riwayat</h3>
+      {groups.map((g) => (
+        <div key={g.day} className={styles.historyDay}>
+          <span className={styles.historyDayLabel}>{g.day}</span>
+          <ol className={styles.timeline}>
+            {g.items.map((l) => (
+              <li key={`${l.at}${l.bubble}`}>
+                <span className={styles.timelineTime}>{fmtTime(l.at)}</span>
+                <span className={styles.timelineDot} data-tone={l.status} />
+                <span>
+                  <strong>{taskText(l.bubble, l.status)}</strong>
+                  <small>{STATUS_LABEL[l.status]}</small>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** Ringkasan satu baris untuk ruangan / tim: berapa yang kerja, nunggu kamu, dst. */
+function RoomSummary({ agents, statuses, present }: { agents: OfficeAgent[]; statuses: Map<string, OfficeAgentStatus>; present: Set<string> }) {
+  const here = agents.filter((a) => a.active && present.has(a.id));
+  if (!here.length) return null;
+  const order: AgentStatus[] = ["waiting", "review", "blocked", "working", "idle"];
+  const n = new Map<AgentStatus, number>();
+  for (const a of here) {
+    const st = statuses.get(a.id)?.status ?? "idle";
+    n.set(st, (n.get(st) ?? 0) + 1);
+  }
+  return (
+    <ul className={styles.roomSummary}>
+      {order
+        .filter((k) => n.get(k))
+        .map((k) => (
+          <li key={k} data-tone={k}>
+            <strong>{n.get(k)}</strong> {STATUS_LABEL[k].toLowerCase()}
+          </li>
+        ))}
+    </ul>
+  );
+}
+
 function AgentList({ agents, statuses, present, minutes, onSelect }: { agents: OfficeAgent[]; statuses: Map<string, OfficeAgentStatus>; present: Set<string>; minutes: number; onSelect: (id: string) => void }) {
   if (!agents.length) return <p className={styles.muted}>Belum ada pegawai di ruangan ini.</p>;
+  const rank = (a: OfficeAgent) => (!a.active ? 9 : !present.has(a.id) ? 8 : ["waiting", "review", "blocked", "working", "idle"].indexOf(statuses.get(a.id)?.status ?? "idle"));
+  const sorted = [...agents].sort((x, y) => rank(x) - rank(y));
   return (
     <ul className={styles.agentList}>
-      {agents.map((a) => {
+      {sorted.map((a) => {
         const s = statuses.get(a.id);
-        const tone = !a.active ? "inactive" : !present.has(a.id) ? "away" : (s?.status ?? "idle");
+        const here = a.active && present.has(a.id);
+        const tone = !a.active ? "inactive" : !here ? "away" : (s?.status ?? "idle");
+        const more = s ? s.summary.length - 1 : 0;
         return (
           <li key={a.id}>
-            <button type="button" onClick={() => onSelect(a.id)}>
+            <button type="button" onClick={() => onSelect(a.id)} data-dim={here ? undefined : "1"}>
               <Avatar agent={a} size={32} />
               <span className={styles.agentListText}>
-                <strong>
-                  {a.name} · {a.roleShort}
-                </strong>
-                <small>{!a.active ? "Belum aktif" : !present.has(a.id) ? (minutes < 9 * 60 ? "Belum datang" : STATUS_LABEL.away) : (s?.bubble ?? STATUS_LABEL.idle)}</small>
+                <span className={styles.agentListHead}>
+                  <strong>
+                    {a.name} · {a.roleShort}
+                  </strong>
+                  <span className={styles.statusTag} data-tone={tone}>
+                    {!a.active ? STATUS_LABEL.inactive : !here ? (minutes < 9 * 60 ? "Belum datang" : STATUS_LABEL.away) : STATUS_LABEL[s?.status ?? "idle"]}
+                  </span>
+                </span>
+                {a.active && s && <span className={styles.agentTask}>{taskText(s.bubble, s.status)}</span>}
+                {a.active && s && (
+                  <small>
+                    {more > 0 ? `+${more} tugas lain · ` : ""}
+                    {fmtTime(s.updatedAt)} WIB
+                  </small>
+                )}
               </span>
-              <span className={styles.dot} data-tone={tone === "waiting" ? "red" : tone === "inactive" || tone === "away" ? "grey" : "green"} />
             </button>
           </li>
         );

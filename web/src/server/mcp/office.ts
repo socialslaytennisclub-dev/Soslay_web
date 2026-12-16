@@ -36,7 +36,7 @@ const agentStatus = z.object({
     .partial()
     .default({})
     .describe("Jumlah tugas terbuka per keadaan"),
-  summary: z.array(shortText(80)).max(3).default([]).describe("Maks. 3 baris ringkasan untuk Inspector"),
+  summary: z.array(shortText(80)).max(3).default([]).describe("Maks. 3 baris tugas untuk Inspector, urut: yang nunggu owner dulu, lalu siap dicek, terhambat, lalu yang sedang dikerjakan (sesuai counts)"),
   overtime: z.boolean().default(false).describe("true = ada tugas/aktivitas baru di channel ini di luar jam kerja (lembur)"),
   meeting: z
     .object({ with: z.string().trim().min(1), reason: shortText(80) })
