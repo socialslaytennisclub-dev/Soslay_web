@@ -56,7 +56,8 @@ create table finance_court_packages (
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   deleted_at      timestamptz,
-  check (closed_on is null or closed_on >= start_date)
+  check (closed_on is null or closed_on >= start_date),
+  check (total_amount >= sessions_total)                -- biaya per sesi minimal Rp1
 );
 create index finance_court_packages_venue_idx on finance_court_packages (venue_id, start_date) where deleted_at is null;
 create trigger finance_court_packages_updated_at before update on finance_court_packages for each row execute function set_updated_at();
@@ -138,7 +139,7 @@ begin
       limit v_pkg.sessions_total
     loop
       v_amount := case when v_link.n = v_pkg.sessions_total then v_pkg.total_amount - v_share * (v_pkg.sessions_total - 1) else v_share end;
-      v_desc := left('Sewa lapangan (paket) · ' || v_pkg.title || ' · sesi ' || v_link.n || '/' || v_pkg.sessions_total, 200);
+      v_desc := left('Sewa lapangan (paket) · ' || v_pkg.title, 200);
       v_tx := null;
       select * into v_tx from finance_transactions
       where source = 'court_package' and source_ref = v_ref and activity_session_id = v_link.id and deleted_at is null
@@ -215,13 +216,19 @@ declare
 begin
   if tg_op <> 'INSERT' then v_old := old.venue_id; end if;
   if tg_op <> 'DELETE' then v_new := new.venue_id; end if;
-  if v_old is not null and exists (select 1 from finance_court_packages where venue_id = v_old and deleted_at is null) then
-    perform finance_sync_court_venue(v_old);
-  end if;
-  if v_new is not null and v_new is distinct from v_old
-     and exists (select 1 from finance_court_packages where venue_id = v_new and deleted_at is null) then
-    perform finance_sync_court_venue(v_new);
-  end if;
+  -- Gagal sinkron paket TIDAK boleh menggagalkan simpan activity (form admin, import Kuyy, MCP): cukup
+  -- peringatan; paketnya bisa disinkron ulang dari Keuangan → Paket lapangan.
+  begin
+    if v_old is not null and exists (select 1 from finance_court_packages where venue_id = v_old and deleted_at is null) then
+      perform finance_sync_court_venue(v_old);
+    end if;
+    if v_new is not null and v_new is distinct from v_old
+       and exists (select 1 from finance_court_packages where venue_id = v_new and deleted_at is null) then
+      perform finance_sync_court_venue(v_new);
+    end if;
+  exception when others then
+    raise warning 'Sinkron paket lapangan gagal (venue %, %): %', coalesce(v_new, v_old), sqlstate, sqlerrm;
+  end;
   return null;
 end $$;
 create trigger sessions_court_package_insert after insert on sessions

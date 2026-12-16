@@ -32,9 +32,9 @@ export default async function FinanceSummaryPage({ searchParams }: PageProps<"/a
   const options = txFormOptions(data, role, userName);
   const asOf = asOfFor(data, month);
   const balances = accountBalances(data, asOf);
-  const cashAccounts = data.accounts.filter((a) => a.isActive || (balances.get(a.id) ?? 0) !== 0);
-  // "Sewa dibayar di muka" = aset (paket lapangan), bukan kas → tidak ikut KPI saldo kas & bank.
-  const cashTotal = cashAccounts.filter((a) => a.type !== "prepaid").reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
+  // "Sewa dibayar di muka" = aset (paket lapangan), bukan kas → tidak ikut kartu saldo kas & bank.
+  const cashAccounts = data.accounts.filter((a) => a.type !== "prepaid" && (a.isActive || (balances.get(a.id) ?? 0) !== 0));
+  const cashTotal = cashAccounts.reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
   const isEmpty = data.transactions.length === 0;
 
   const topbar = <AdminTopbar breadcrumb="Keuangan / Ringkasan" title="Keuangan" />;

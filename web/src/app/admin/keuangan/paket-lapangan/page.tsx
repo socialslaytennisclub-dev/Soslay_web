@@ -15,7 +15,7 @@ export default async function CourtPackagesPage() {
   const { data, role } = ctx;
   const { packages, venues } = await getCourtPackages();
   const views = courtPackageViews(data, packages, venues);
-  const accounts = data.accounts.filter((a) => a.isActive && a.type !== "prepaid").map((a) => ({ id: a.id, name: a.name }));
+  const accounts = data.accounts.filter((a) => a.isActive && (a.type === "bank" || a.type === "cash")).map((a) => ({ id: a.id, name: a.name }));
   const fallback = data.settings.defaultBankAccountId ?? data.accounts.find((a) => a.systemKey === "bank_main")?.id ?? "";
   const defaultAccountId = accounts.some((a) => a.id === fallback) ? fallback : (accounts[0]?.id ?? "");
   return (

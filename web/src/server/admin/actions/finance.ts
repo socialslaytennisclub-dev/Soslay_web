@@ -391,9 +391,11 @@ export async function removeCategory(id: string, mergeIntoId?: string): Promise<
   const auth = await requireFinance("full");
   if ("error" in auth) return fail(auth.error);
   const supabase = await createSupabaseServerClient();
-  const { data: cat } = await supabase.from("finance_categories").select("name, kind, is_system").eq("id", id).maybeSingle();
+  const { data: cat } = await supabase.from("finance_categories").select("name, kind, is_system, system_key").eq("id", id).maybeSingle();
   if (!cat) return fail("Kategori tidak ditemukan.");
   if (cat.is_system) return fail("Kategori sistem terkunci.");
+  // Dipakai otomatis oleh Paket lapangan (biaya sewa per activity) — boleh dipilih manual, tapi tidak boleh hilang.
+  if (cat.system_key === "court_rent") return fail(`${cat.name} dipakai Paket lapangan — tidak bisa dihapus atau digabung.`);
   if (mergeIntoId) {
     const { data: target } = await supabase.from("finance_categories").select("name, kind, is_system").eq("id", mergeIntoId).maybeSingle();
     if (!target || target.kind !== cat.kind || target.is_system || mergeIntoId === id) return fail("Kategori tujuan tidak valid.");

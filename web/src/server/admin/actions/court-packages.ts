@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { accountBalances } from "@/lib/finance/reports";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCourtPackages } from "../court-packages-repo";
 import { financeRole, getFinanceData } from "../finance-repo";
@@ -32,6 +31,8 @@ async function log(actorId: string, entityId: string, action: string, before: un
 
 const refresh = () => revalidatePath("/admin/keuangan", "layout");
 const ymd = /^\d{4}-\d{2}-\d{2}$/;
+/** Akun yang bisa membayar venue. */
+const PAYER_TYPES: string[] = ["bank", "cash"];
 
 export type CourtPackageInput = {
   id?: string;
@@ -67,13 +68,9 @@ export async function saveCourtPackage(input: CourtPackageInput): Promise<CourtP
   else if (input.paidOn > data.today) fields.paidOn = "Tanggal bayar tidak boleh di masa depan.";
   if (!ymd.test(input.startDate)) fields.startDate = "Isi tanggal mulai berlaku.";
   else if (existing?.closedOn && input.startDate > existing.closedOn) fields.startDate = "Mulai berlaku tidak boleh setelah tanggal paket ditutup.";
-  if (!account || (!account.isActive && account.id !== existing?.accountId) || account.type === "prepaid") fields.accountId = "Pilih akun sumber pembayaran.";
-  // Sama dengan transfer manual: tidak boleh melebihi saldo akun sumber di tanggal bayar (kecuali Saldo Kuyy).
-  if (!fields.totalAmount && !fields.paidOn && !fields.accountId && account && account.systemKey !== "kuyy") {
-    const own = existing && existing.accountId === account.id && existing.paidOn <= input.paidOn ? existing.totalAmount : 0;
-    const balance = (accountBalances(data, input.paidOn).get(account.id) ?? 0) + own;
-    if (totalAmount > balance) fields.totalAmount = `Melebihi saldo ${account.name} pada tanggal itu (Rp${balance.toLocaleString("id-ID")}).`;
-  }
+  // Venue dibayar dari rekening / kas (bukan Saldo Kuyy / payment gateway). Saldo akun tidak dicek: paket bisa
+  // dibayar sebelum go-live Keuangan, saat saldo akun di Keuangan belum lengkap.
+  if (!account || (!account.isActive && account.id !== existing?.accountId) || !PAYER_TYPES.includes(account.type)) fields.accountId = "Pilih rekening / kas sumber pembayaran.";
   if (Object.keys(fields).length) return { ok: false, error: `${Object.keys(fields).length} isian perlu diperbaiki.`, fields };
 
   const row = {
