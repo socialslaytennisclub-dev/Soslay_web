@@ -27,7 +27,7 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     channels: ["arya-personal-asistant"],
     channelUrl: "https://claude.ai/messages/chan_014QM5AS4q2APVTqZrbzeQ97",
     active: true,
-    routine: ["Tiap pagi 07.00 WIB: cek transaksi BCA pribadi hari kemarin — hanya membaca dan melapor, tidak mencatat atau mengubah apa pun"],
+    routine: [{ at: "07:00", task: "Cek transaksi BCA pribadi hari kemarin — hanya membaca dan melapor, tidak mencatat atau mengubah apa pun" }],
     duties: ["Urusan pribadi owner", "Personal brand Arya", "Laporan keuangan pribadi owner"],
     look: { skin: "#f6cfac", hair: "#5a3420", hairStyle: "long", shirt: "#f4f1ea", pants: "#3b3f5c", prop: "calendar" },
   },
@@ -41,7 +41,10 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     channelUrl: "https://claude.ai/messages/chan_012wh4DnJWyeo7irpVVNgzT2",
     active: true,
     routine: [
-      "Tiap pagi sekitar 06.55 WIB: cek keuangan Social Slay hari kemarin — booking Ayo dicocokkan dengan activity Kuyy, BCA Bisnis, dan pembayaran Social Slay dari BCA pribadi",
+      {
+        at: "06:55",
+        task: "Cek keuangan Social Slay hari kemarin — booking Ayo dicocokkan dengan activity Kuyy, BCA Bisnis, dan pembayaran Social Slay dari BCA pribadi",
+      },
     ],
     duties: [
       "Siapkan activity Kuyy yang belum ada di Slay Club (venue belum ada → minta owner membuat venue dulu)",

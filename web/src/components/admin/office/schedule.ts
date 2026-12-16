@@ -3,6 +3,8 @@ import type { OfficeAgent, OfficeAgentStatus } from "@/lib/office/types";
 /**
  * Jam kerja kantor: Senin–Minggu 09.00–18.00 WIB. Pegawai datang satu per satu lewat lobi sebelum
  * 09.00 dan pulang satu per satu mulai 18.00; yang lembur (status overtime) tetap di kantor.
+ * Pegawai yang punya pekerjaan terjadwal sebelum itu (agent.routine) sudah datang ARRIVE_LEAD menit
+ * sebelum jadwal paling awalnya.
  * Adegan datang/pulang mengikuti jam di halaman, bukan jadwal update status.
  */
 
@@ -20,18 +22,45 @@ export function wibClock(ms: number) {
   return `${String(Math.floor(m / 60)).padStart(2, "0")}.${String(m % 60).padStart(2, "0")}`;
 }
 
-/** Jam datang pegawai ke-i (08.30, 08.34, …) dan jam pulangnya (18.00, 18.02, …). */
+/** Jam datang bawaan pegawai ke-i (08.30, 08.34, …) dan jam pulangnya (18.00, 18.02, …). */
 export const arriveAt = (i: number) => 8 * 60 + 30 + i * 4;
 export const leaveAt = (i: number) => WORK_END + i * 2;
 
-export function isPresent(index: number, minutes: number, status: OfficeAgentStatus | undefined) {
-  if (minutes >= arriveAt(index) && minutes < leaveAt(index)) return true;
-  // Lembur: tetap/datang lagi di luar jam kerja selama ada aktivitas baru di channel-nya.
-  return Boolean(status?.overtime);
+/** Berapa menit sebelum pekerjaan terjadwal paling awal pegawai sudah sampai di kantor. */
+export const ARRIVE_LEAD = 5;
+
+/** Batas lembur dini hari (menit WIB). */
+export const OVERTIME_UNTIL = 3 * 60;
+
+const hhmm = (s: string) => {
+  const m = /^(\d{1,2})[:.](\d{2})$/.exec(s.trim());
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+
+/** Jam datang karena jadwal kerja (menit WIB), atau null bila tidak ada jadwal sebelum jam datang bawaan. */
+export function scheduledArrival(agent: OfficeAgent): number | null {
+  const times = (agent.routine ?? []).map((r) => hhmm(r.at)).filter((m): m is number => m !== null);
+  return times.length ? Math.min(...times) - ARRIVE_LEAD : null;
 }
 
-/** Resepsionis lobi (bukan pegawai AI): datang paling awal, pulang paling akhir. */
-export const receptionistPresent = (minutes: number) => minutes >= 8 * 60 + 20 && minutes < WORK_END + 25;
+/** Jam datang pegawai: yang paling awal antara jam bawaan dan (jadwal paling awal − ARRIVE_LEAD). */
+export function arrivalFor(agent: OfficeAgent, index: number) {
+  const s = scheduledArrival(agent);
+  return s === null ? arriveAt(index) : Math.min(arriveAt(index), s);
+}
+
+export function isPresent(arrive: number, index: number, minutes: number, status: OfficeAgentStatus | undefined) {
+  if (minutes >= arrive && minutes < leaveAt(index)) return true;
+  // Lembur: tetap di kantor setelah jam pulang sampai dini hari (03.00) selama ada aktivitas baru
+  // di channel-nya. Pagi hari sebelum jam datang, karakter tetap datang lewat lobi seperti biasa.
+  return Boolean(status?.overtime) && (minutes >= leaveAt(index) || minutes < OVERTIME_UNTIL);
+}
+
+/** Resepsionis lobi (bukan pegawai AI): datang paling awal (10 menit sebelum pegawai pertama), pulang paling akhir. */
+export function receptionistPresent(agents: OfficeAgent[], minutes: number) {
+  const first = Math.min(8 * 60 + 30, ...agents.filter((a) => a.active).map((a, i) => arrivalFor(a, i)));
+  return minutes >= first - 10 && minutes < WORK_END + 25;
+}
 
 /**
  * Seberapa terang siang (1) atau malam (0). Senja 17.30–18.30, fajar 05.30–06.30.
@@ -44,5 +73,5 @@ export function daylight(minutes: number) {
 
 export function presentAgents(agents: OfficeAgent[], statuses: Map<string, OfficeAgentStatus>, minutes: number) {
   const active = agents.filter((a) => a.active);
-  return new Set(active.filter((a, i) => isPresent(i, minutes, statuses.get(a.id))).map((a) => a.id));
+  return new Set(active.filter((a, i) => isPresent(arrivalFor(a, i), i, minutes, statuses.get(a.id))).map((a) => a.id));
 }

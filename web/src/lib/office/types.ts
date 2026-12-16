@@ -44,8 +44,11 @@ export type OfficeAgent = {
   channelUrl: string | null;
   active: boolean;
   owner?: boolean;
-  /** Tugas rutin terjadwal (mis. cek keuangan tiap pagi). Diambil dari roster per id. */
-  routine?: string[];
+  /**
+   * Pekerjaan terjadwal harian (jam WIB "HH:MM"). Jam datang karakter dihitung dari yang paling awal,
+   * jadi kalau jadwalnya berubah, jam datangnya ikut. Diambil dari roster per id.
+   */
+  routine?: { at: string; task: string }[];
   /** Lingkup tanggung jawab, ditampilkan di Inspector. Diambil dari roster per id. */
   duties?: string[];
   look: AgentLook;

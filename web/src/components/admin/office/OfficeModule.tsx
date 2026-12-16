@@ -28,7 +28,7 @@ import { cx } from "@/lib/cx";
 import { STATUS_LABEL, type AgentStatus, type OfficeAgent, type OfficeAgentStatus, type OfficeData, type OfficeSession, type RoomId } from "@/lib/office/types";
 import type { Pose } from "./Chibi";
 import { DESKS, ROOMS, ROOM_ORDER, TOWNHALL_STAGE, rectCenter, type Place } from "./layout";
-import { daylight, presentAgents, receptionistPresent, wibClock, wibMinutes, WORK_END } from "./schedule";
+import { daylight, presentAgents, receptionistPresent, scheduledArrival, wibClock, wibMinutes } from "./schedule";
 import { createStore } from "./store";
 import type { SceneProps } from "./OfficeScene";
 import styles from "./Office.module.css";
@@ -60,6 +60,7 @@ const STALE_MS = 4 * 3600_000;
 
 const fmtTime = (iso: string) => new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).format(new Date(iso)).replace(":", ".");
 const fmtDay = (iso: string) => new Intl.DateTimeFormat("id-ID", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Jakarta" }).format(new Date(iso));
+const fmtMinutes = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}.${String(Math.round(m % 60)).padStart(2, "0")}`;
 const fmtWhen = (iso: string) => `${fmtDay(iso)} · ${fmtTime(iso)} WIB`;
 
 type Sim = { start: number | null; speed: number };
@@ -112,7 +113,7 @@ export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }
   // Kunci per 15 detik jam halaman → jadwal dihitung ulang tanpa merender scene tiap detik.
   const minuteKey = Math.floor(minutes * 4);
   const present = useMemo(() => (ready ? presentAgents(data.agents, statuses, minuteKey / 4) : new Set<string>()), [ready, data.agents, statuses, minuteKey]);
-  const receptionist = ready && receptionistPresent(minuteKey / 4);
+  const receptionist = ready && receptionistPresent(data.agents, minuteKey / 4);
   const dl = daylight(minuteKey / 4);
   const night = dl < 0.5;
 
@@ -476,7 +477,7 @@ type InspectorProps = {
 
 function locationText(agent: OfficeAgent, place: Place | undefined, minutes: number) {
   if (!agent.active) return `${ROOMS[agent.room].label} · meja kosong`;
-  if (!place || place.kind === "out") return minutes >= WORK_END || minutes < 9 * 60 ? "Sudah pulang" : "Belum datang";
+  if (!place || place.kind === "out") return minutes < 12 * 60 ? "Belum datang" : "Sudah pulang";
   if (place.kind === "meeting") return "Pojok meeting kecil";
   if (place.kind === "townhall") return "Town hall";
   return ROOMS[place.desk.room].label;
@@ -516,7 +517,7 @@ function Inspector({ data, selected, focus, statuses, agentById, places, live, p
             <Moon size={14} aria-hidden /> Lembur{s.overtimeSince ? ` sejak ${fmtTime(s.overtimeSince)}` : ""}
           </p>
         )}
-        {agent.active && <NowCard status={s} away={away} beforeWork={minutes < 9 * 60} />}
+        {agent.active && <NowCard status={s} away={away} beforeWork={minutes < 12 * 60} arrive={scheduledArrival(agent)} />}
         {s && s.summary.length > 0 && <TaskList status={s} />}
         <Duties agent={agent} />
         {log.length > 0 && <History log={log} today={data.generatedAt} />}
@@ -673,10 +674,14 @@ function Duties({ agent }: { agent: OfficeAgent }) {
     <section className={styles.section}>
       <h3>Peran</h3>
       {agent.routine?.map((r) => (
-        <p key={r} className={styles.routine}>
-          <Clock size={14} aria-hidden /> <span>{r}</span>
+        <p key={r.at + r.task} className={styles.routine}>
+          <Clock size={14} aria-hidden />
+          <span>
+            <strong>Tiap hari {r.at.replace(":", ".")} WIB</strong> — {r.task}
+          </span>
         </p>
       ))}
+      {scheduledArrival(agent) !== null && scheduledArrival(agent)! < 9 * 60 && <p className={styles.muted}>Datang ke kantor sekitar {fmtMinutes(scheduledArrival(agent)!)} WIB, sebelum jadwal pertamanya.</p>}
       {agent.duties && agent.duties.length > 0 && (
         <ul className={styles.duties}>
           {agent.duties.map((d) => (
@@ -689,7 +694,7 @@ function Duties({ agent }: { agent: OfficeAgent }) {
 }
 
 /** Kartu "Sekarang": status + tugas utama + jumlah tugas + waktu update. */
-function NowCard({ status: s, away, beforeWork }: { status: OfficeAgentStatus | undefined; away: boolean; beforeWork: boolean }) {
+function NowCard({ status: s, away, beforeWork, arrive }: { status: OfficeAgentStatus | undefined; away: boolean; beforeWork: boolean; arrive: number | null }) {
   if (!s) {
     return (
       <div className={styles.nowCard} data-tone="idle">
@@ -712,7 +717,7 @@ function NowCard({ status: s, away, beforeWork }: { status: OfficeAgentStatus | 
           <Users size={13} aria-hidden /> Meeting: {s.meeting.reason}
         </p>
       )}
-      {away && <p className={styles.nowNote}>{beforeWork ? "Belum datang — mulai kerja 09.00 WIB" : "Sudah pulang — lanjut besok pagi"}</p>}
+      {away && <p className={styles.nowNote}>{beforeWork ? `Belum datang — sampai kantor sekitar ${arrive !== null && arrive < 9 * 60 ? fmtMinutes(arrive) : "08.30"} WIB` : "Sudah pulang — lanjut besok pagi"}</p>}
     </div>
   );
 }
@@ -824,7 +829,7 @@ function AgentList({ agents, statuses, present, minutes, onSelect }: { agents: O
                     {a.name} · {a.roleShort}
                   </strong>
                   <span className={styles.statusTag} data-tone={tone}>
-                    {!a.active ? STATUS_LABEL.inactive : !here ? (minutes < 9 * 60 ? "Belum datang" : STATUS_LABEL.away) : STATUS_LABEL[s?.status ?? "idle"]}
+                    {!a.active ? STATUS_LABEL.inactive : !here ? (minutes < 12 * 60 ? "Belum datang" : STATUS_LABEL.away) : STATUS_LABEL[s?.status ?? "idle"]}
                   </span>
                 </span>
                 {a.active && s && <span className={styles.agentTask}>{taskText(s.bubble, s.status)}</span>}
