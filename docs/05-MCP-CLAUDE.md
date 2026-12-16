@@ -18,7 +18,7 @@ Kode: `web/src/app/api/mcp/route.ts`, `web/src/server/mcp/*`.
 | `finance_overview` | Keuangan: akun + saldo hari ini, kategori pemasukan / pengeluaran |
 | `list_transactions` | Cari transaksi (tanggal, akun, jenis, kata kunci, nominal) — cek sudah dicatat atau belum |
 | `record_transaction` | Catat pemasukan / pengeluaran / transfer (sama dengan Keuangan → Catat transaksi) |
-| `record_kuyy_withdrawal` | Catat penarikan saldo Kuyy ke Rekening BCA Social Slay (lihat bawah) |
+| `record_kuyy_withdrawal` | Catat penarikan saldo Kuyy ke Pocket Social Slay (lihat bawah) |
 | `record_reimbursement` | Catat reimburse dari Pocket Social Slay ke rekening pribadi owner sebagai pengeluaran sesuai barangnya |
 
 Semua alat keuangan default `dry_run: true` (pratinjau); simpan dengan `dry_run: false` setelah admin setuju.
@@ -27,7 +27,7 @@ Akun `MCP_ACTOR_EMAIL` butuh izin **Keuangan** di role-nya (lihat = Pencatat keu
 
 ### Keuangan: dua sumber dana
 
-- **Rekening BCA Social Slay** (akun utama) — penarikan saldo Kuyy masuk ke sini.
+- **Rekening BCA Social Slay** (akun utama).
 - **Pocket Social Slay** — reimburse ke rekening pribadi owner keluar dari sini.
 
 Migrasi `20261216000000_finance_pocket_account.sql` mengganti nama "Bank BCA" → "Rekening BCA Social Slay"
@@ -39,7 +39,7 @@ otomatis sebagai pemasukan di akun *Saldo Kuyy*. Bagian penarikan yang ada di Sa
 go-live yang belum pernah tercatat — dicatat sebagai **pemasukan Tiket activity** di BCA. Potongan Kuyy →
 pengeluaran *Biaya platform Kuyy*.
 
-**Sejak 1 Des 2026** penarikan selalu dicatat sebagai **transfer penuh** Saldo Kuyy → BCA. Tiket bisa ditarik
+**Sejak 1 Des 2026** penarikan selalu dicatat sebagai **transfer penuh** Saldo Kuyy → **Pocket Social Slay** (tujuan bawaan; akun lain lewat `to_account`). Tiket bisa ditarik
 sebelum activity-nya berjalan, sedangkan pemasukan tiket baru masuk Saldo Kuyy saat activity selesai — jadi
 Saldo Kuyy boleh **minus sementara** dan tertutup sendiri saat activity-nya selesai (pemasukan tidak dobel).
 
