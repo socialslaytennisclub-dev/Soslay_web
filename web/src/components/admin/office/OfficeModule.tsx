@@ -28,7 +28,7 @@ import { cx } from "@/lib/cx";
 import { STATUS_LABEL, type AgentStatus, type OfficeAgent, type OfficeAgentStatus, type OfficeData, type OfficeSession, type RoomId } from "@/lib/office/types";
 import type { Pose } from "./Chibi";
 import { DESKS, ROOMS, ROOM_ORDER, TOWNHALL_STAGE, rectCenter, type Place } from "./layout";
-import { daylight, presentAgents, receptionistPresent, scheduledArrival, wibClock, wibMinutes } from "./schedule";
+import { daylight, overtimeReasons, presentAgents, receptionistPresent, scheduledArrival, wibClock, wibMinutes, type OvertimeReason } from "./schedule";
 import { createStore } from "./store";
 import type { SceneProps } from "./OfficeScene";
 import styles from "./Office.module.css";
@@ -113,6 +113,7 @@ export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }
   // Kunci per 15 detik jam halaman → jadwal dihitung ulang tanpa merender scene tiap detik.
   const minuteKey = Math.floor(minutes * 4);
   const present = useMemo(() => (ready ? presentAgents(data.agents, statuses, minuteKey / 4) : new Set<string>()), [ready, data.agents, statuses, minuteKey]);
+  const overtimeWhy = useMemo(() => (ready ? overtimeReasons(data.agents, statuses, minuteKey / 4) : new Map<string, OvertimeReason>()), [ready, data.agents, statuses, minuteKey]);
   const receptionist = ready && receptionistPresent(data.agents, minuteKey / 4);
   const dl = daylight(minuteKey / 4);
   const night = dl < 0.5;
@@ -214,11 +215,11 @@ export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }
   };
   const waitingIn = (id: RoomId) =>
     data.agents.some((a) => a.active && a.room === id && statuses.get(a.id)?.status === "waiting");
-  const overtimeIn = (id: RoomId) => night && [...places.entries()].some(([aid, p]) => roomOfPlace(p) === id && statuses.get(aid)?.overtime);
+  const overtimeIn = (id: RoomId) => [...places.entries()].some(([aid, p]) => roomOfPlace(p) === id && overtimeWhy.has(aid));
 
   const nextSession = data.sessions.find((x) => x.id !== live?.id);
   const presentCount = present.size;
-  const overtimeCount = night ? present.size : 0;
+  const overtimeCount = overtimeWhy.size;
   const stale = sim.start === null && sim.speed === 1 && data.updatedAt && now - Date.parse(data.updatedAt) > STALE_MS && minutes >= 9 * 60 && minutes < 23 * 60;
   const focusLabel = focus ? ROOMS[focus].label : "Kantor";
 
@@ -322,7 +323,11 @@ export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }
                       </span>
                     ) : atDesk && s ? (
                       full ? (
-                        <Bubble agent={a} status={s} />
+                        <Bubble agent={a} status={s} overtime={overtimeWhy.get(a.id)} />
+                      ) : overtimeWhy.get(a.id) === "waiting" ? (
+                        <span className={styles.chip} data-tone="waiting">
+                          <Moon size={11} aria-hidden /> Lembur · nunggu kamu
+                        </span>
                       ) : s.status === "waiting" || s.status === "review" ? (
                         <span className={styles.chip} data-tone={s.status}>
                           {STATUS_LABEL[s.status]}
@@ -386,6 +391,7 @@ export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }
           live={live ?? null}
           present={present}
           night={night}
+          overtimeWhy={overtimeWhy}
           minutes={minutes}
           onSelect={setSelected}
         />
@@ -429,7 +435,7 @@ function ChannelButton({ agent, small }: { agent: OfficeAgent; small?: boolean }
   );
 }
 
-function Bubble({ agent, status }: { agent: OfficeAgent; status: OfficeAgentStatus }) {
+function Bubble({ agent, status, overtime }: { agent: OfficeAgent; status: OfficeAgentStatus; overtime?: OvertimeReason }) {
   const Icon = STATUS_ICON[status.status];
   return (
     <div className={styles.bubble} data-tone={status.status}>
@@ -438,6 +444,11 @@ function Bubble({ agent, status }: { agent: OfficeAgent; status: OfficeAgentStat
       </span>
       {/* Teks dari AI = data: dirender sebagai teks biasa (di-escape React), tidak pernah sebagai HTML. */}
       <span className={styles.bubbleText}>{status.bubble}</span>
+      {overtime === "waiting" && (
+        <span className={styles.bubbleOvertime}>
+          <Moon size={11} aria-hidden /> Lembur sampai kamu jawab
+        </span>
+      )}
       {status.status === "waiting" && <ChannelButton agent={agent} small />}
     </div>
   );
@@ -471,6 +482,7 @@ type InspectorProps = {
   live: OfficeSession | null;
   present: Set<string>;
   night: boolean;
+  overtimeWhy: Map<string, OvertimeReason>;
   minutes: number;
   onSelect: (id: string) => void;
 };
@@ -483,7 +495,7 @@ function locationText(agent: OfficeAgent, place: Place | undefined, minutes: num
   return ROOMS[place.desk.room].label;
 }
 
-function Inspector({ data, selected, focus, statuses, agentById, places, live, present, night, minutes, onSelect }: InspectorProps) {
+function Inspector({ data, selected, focus, statuses, agentById, places, live, present, night, overtimeWhy, minutes, onSelect }: InspectorProps) {
   if (selected === "resepsionis") {
     return (
       <div className={styles.card}>
@@ -512,7 +524,17 @@ function Inspector({ data, selected, focus, statuses, agentById, places, live, p
             Belum aktif — belum punya channel
           </p>
         )}
-        {night && s?.overtime && present.has(agent.id) && (
+        {overtimeWhy.get(agent.id) === "waiting" && s && (
+          <div className={styles.overtimeNote}>
+            <p>
+              <Moon size={14} aria-hidden /> <strong>Lembur — nunggu kamu</strong>
+            </p>
+            <p>
+              Masih ada tugas yang menunggu jawabanmu{s.summary[0] ? `: ${s.summary[0]}` : ""}. Pulang begitu tugasnya dijawab, paling lambat 03.00 WIB.
+            </p>
+          </div>
+        )}
+        {overtimeWhy.get(agent.id) === "activity" && s && (
           <p className={styles.statusPill} data-tone="overtime">
             <Moon size={14} aria-hidden /> Lembur{s.overtimeSince ? ` sejak ${fmtTime(s.overtimeSince)}` : ""}
           </p>

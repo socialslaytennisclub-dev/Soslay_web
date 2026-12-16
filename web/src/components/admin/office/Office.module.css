@@ -1166,3 +1166,44 @@
   font-size: 13px;
   line-height: 1.4;
 }
+
+/* ── Lembur karena nunggu owner ── */
+.chip svg {
+  flex: none;
+  margin-right: 3px;
+  vertical-align: -1px;
+}
+
+.bubbleOvertime {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  color: #7a5a00;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.overtimeNote {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #f3d68a;
+  border-radius: 12px;
+  background: #fff8e2;
+  color: #5c4500;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.overtimeNote p {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+}
+
+.overtimeNote svg {
+  flex: none;
+  margin-top: 2px;
+}

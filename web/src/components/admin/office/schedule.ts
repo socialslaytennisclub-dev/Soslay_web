@@ -49,11 +49,37 @@ export function arrivalFor(agent: OfficeAgent, index: number) {
   return s === null ? arriveAt(index) : Math.min(arriveAt(index), s);
 }
 
+/** Ada tugas yang menunggu owner (status "nunggu kamu" atau hitungan waiting > 0). */
+export const waitsForOwner = (s: OfficeAgentStatus | undefined) => Boolean(s && (s.status === "waiting" || s.counts.waiting > 0));
+
+/**
+ * Alasan lembur: "waiting" = masih ada tugas yang menunggu owner (tetap di meja sampai dijawab),
+ * "activity" = ada aktivitas baru di channel di luar jam kerja (status overtime). Hanya berlaku dari
+ * jam pulang sampai dini hari (03.00); pagi hari karakter datang lewat lobi seperti biasa.
+ */
+export type OvertimeReason = "waiting" | "activity";
+
+export function overtimeReason(index: number, minutes: number, status: OfficeAgentStatus | undefined): OvertimeReason | null {
+  if (!(minutes >= leaveAt(index) || minutes < OVERTIME_UNTIL)) return null;
+  if (waitsForOwner(status)) return "waiting";
+  return status?.overtime ? "activity" : null;
+}
+
 export function isPresent(arrive: number, index: number, minutes: number, status: OfficeAgentStatus | undefined) {
   if (minutes >= arrive && minutes < leaveAt(index)) return true;
-  // Lembur: tetap di kantor setelah jam pulang sampai dini hari (03.00) selama ada aktivitas baru
-  // di channel-nya. Pagi hari sebelum jam datang, karakter tetap datang lewat lobi seperti biasa.
-  return Boolean(status?.overtime) && (minutes >= leaveAt(index) || minutes < OVERTIME_UNTIL);
+  return overtimeReason(index, minutes, status) !== null;
+}
+
+/** Pegawai yang sedang lembur beserta alasannya. */
+export function overtimeReasons(agents: OfficeAgent[], statuses: Map<string, OfficeAgentStatus>, minutes: number) {
+  const out = new Map<string, OvertimeReason>();
+  agents
+    .filter((a) => a.active)
+    .forEach((a, i) => {
+      const r = overtimeReason(i, minutes, statuses.get(a.id));
+      if (r) out.set(a.id, r);
+    });
+  return out;
 }
 
 /** Resepsionis lobi (bukan pegawai AI): datang paling awal (10 menit sebelum pegawai pertama), pulang paling akhir. */
