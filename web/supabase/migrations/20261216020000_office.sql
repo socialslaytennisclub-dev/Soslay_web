@@ -52,8 +52,8 @@ revoke all on office_agents, office_status, office_status_log, office_settings f
 
 insert into office_agents (id, name, role, role_short, room, channels, active, is_owner, sort) values
   ('angga', 'Angga', 'Owner', 'Owner', 'owner', '{}', true, true, 0),
-  ('sarah', 'Sarah', 'PA pribadi owner', 'PA', 'owner', '{arya-personal-asistant}', true, false, 1),
-  ('ara', 'Ara', 'PA Social Slay', 'PA', 'operasional', '{social-slay,slay-agent-activity}', true, false, 2),
+  ('sarah', 'Sarah', 'PA pribadi owner', 'PA pribadi', 'owner', '{arya-personal-asistant}', true, false, 1),
+  ('ara', 'Ara', 'PA Social Slay', 'PA Slay', 'operasional', '{social-slay}', true, false, 2),
   ('kira', 'Kira', 'Konten spesialis', 'Konten', 'operasional', '{slay-marketing-konten}', true, false, 3),
   ('dinan', 'Dinan', 'PA NVG', 'PA NVG', 'operasional', '{nvg}', true, false, 4),
   ('cindy', 'Cindy', 'Konten kreator Arya', 'Konten kreator', 'operasional', '{arya-content-specialist}', true, false, 5),
@@ -62,5 +62,6 @@ insert into office_agents (id, name, role, role_short, room, channels, active, i
   ('nadia', 'Nadia', 'Product manager', 'PM', 'produk', '{}', false, false, 8),
   ('bima', 'Bima', 'UX designer', 'UX', 'produk', '{}', false, false, 9);
 
--- Contoh pertama "Buka channel": Ara (social-slay). Link karakter lain menyusul.
+-- Link "Buka channel" yang sudah ada: Ara (social-slay) dan Sarah (arya-personal-asistant). Lainnya menyusul.
 update office_agents set channel_url = 'https://claude.ai/messages/chan_012wh4DnJWyeo7irpVVNgzT2' where id = 'ara';
+update office_agents set channel_url = 'https://claude.ai/messages/chan_014QM5AS4q2APVTqZrbzeQ97' where id = 'sarah';

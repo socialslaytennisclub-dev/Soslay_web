@@ -518,6 +518,7 @@ function Inspector({ data, selected, focus, statuses, agentById, places, live, p
         )}
         {agent.active && <NowCard status={s} away={away} beforeWork={minutes < 9 * 60} />}
         {s && s.summary.length > 0 && <TaskList status={s} />}
+        <Duties agent={agent} />
         {log.length > 0 && <History log={log} today={data.generatedAt} />}
         <dl className={styles.facts}>
           {agent.channels.length > 0 && (
@@ -662,6 +663,28 @@ function CountChips({ counts }: { counts: OfficeAgentStatus["counts"] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Peran tetap karakter: tugas rutin terjadwal + lingkup tanggung jawab. */
+function Duties({ agent }: { agent: OfficeAgent }) {
+  if (!agent.routine?.length && !agent.duties?.length) return null;
+  return (
+    <section className={styles.section}>
+      <h3>Peran</h3>
+      {agent.routine?.map((r) => (
+        <p key={r} className={styles.routine}>
+          <Clock size={14} aria-hidden /> <span>{r}</span>
+        </p>
+      ))}
+      {agent.duties && agent.duties.length > 0 && (
+        <ul className={styles.duties}>
+          {agent.duties.map((d) => (
+            <li key={d}>{d}</li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

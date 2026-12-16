@@ -34,10 +34,10 @@ function demoStatuses(now: Date): { statuses: OfficeAgentStatus[]; log: OfficeLo
     {
       ...base,
       agentId: "sarah",
-      status: "working",
-      bubble: "Lagi susun jadwal minggu depan",
-      counts: { ...zero, working: 1 },
-      summary: ["Menyusun jadwal minggu depan"],
+      status: "review",
+      bubble: "Siap dicek: laporan keuangan pribadi pagi ini",
+      counts: { ...zero, review: 1, working: 1 },
+      summary: ["Laporan transaksi pribadi kemarin", "Ide konten personal brand minggu ini"],
       overtime: true,
       overtimeSince: at,
     },
@@ -45,10 +45,10 @@ function demoStatuses(now: Date): { statuses: OfficeAgentStatus[]; log: OfficeLo
       ...base,
       agentId: "ara",
       status: "waiting",
-      bubble: "Nunggu kamu: rencana mabar",
-      counts: { ...zero, waiting: 2, working: 1 },
-      summary: ["Rencana mabar akhir pekan", "Daftar partisipan baru untuk dicek", "Rekap kehadiran minggu lalu"],
-      meeting: { with: "kira", reason: "Bahas konten mabar akhir pekan" },
+      bubble: "Nunggu kamu: buat venue baru",
+      counts: { ...zero, waiting: 1, review: 1, working: 1 },
+      summary: ["Venue baru perlu dibuat dulu untuk activity Kuyy", "Rekap keuangan Social Slay kemarin", "Siapkan invoice sesi akhir pekan"],
+      meeting: { with: "kira", reason: "Koordinasi jadwal dan konten mabar akhir pekan" },
     },
     { ...base, agentId: "kira", status: "idle", bubble: "Kosong, siap disuruh", counts: zero, summary: [] },
     { ...base, agentId: "dinan", status: "idle", bubble: "Kosong, siap disuruh", counts: zero, summary: [] },
@@ -63,11 +63,12 @@ function demoStatuses(now: Date): { statuses: OfficeAgentStatus[]; log: OfficeLo
   ];
   const earlier = new Date(new Date(at).getTime() - 3 * 3600_000).toISOString();
   const log: OfficeLogEntry[] = [
-    { agentId: "ara", at, status: "waiting", bubble: "Nunggu kamu: rencana mabar" },
-    { agentId: "ara", at: earlier, status: "working", bubble: "Lagi rekap partisipan" },
+    { agentId: "ara", at, status: "waiting", bubble: "Nunggu kamu: buat venue baru" },
+    { agentId: "ara", at: earlier, status: "review", bubble: "Siap dicek: rekap keuangan Social Slay kemarin" },
     { agentId: "cindy", at, status: "review", bubble: "Siap dicek: ide reels minggu ini" },
     { agentId: "cindy", at: earlier, status: "working", bubble: "Lagi tulis naskah reels" },
-    { agentId: "sarah", at, status: "working", bubble: "Lagi susun jadwal minggu depan" },
+    { agentId: "sarah", at, status: "review", bubble: "Siap dicek: laporan keuangan pribadi pagi ini" },
+    { agentId: "sarah", at: earlier, status: "working", bubble: "Lagi susun ide konten personal brand" },
     { agentId: "kira", at: earlier, status: "working", bubble: "Lagi nulis caption" },
   ];
   return { statuses, log, updatedAt: at };
@@ -113,6 +114,8 @@ async function loadLive(): Promise<{ agents: OfficeAgent[]; statuses: OfficeAgen
       channelUrl: r.channel_url,
       active: r.active,
       owner: r.is_owner,
+      routine: fallback?.routine,
+      duties: fallback?.duties,
       look: ROSTER_LOOK.get(r.id) ?? fallback?.look ?? DEFAULT_ROSTER[2].look,
     };
   });

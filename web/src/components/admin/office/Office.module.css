@@ -1137,3 +1137,32 @@
 .agentList button[data-dim] {
   opacity: 0.6;
 }
+
+.routine {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f4f6fb;
+  color: #3b3f55;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.routine svg {
+  flex: none;
+  margin-top: 2px;
+  color: #2a55d6;
+}
+
+.duties {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: #3b3f55;
+  font-size: 13px;
+  line-height: 1.4;
+}

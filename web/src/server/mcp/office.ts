@@ -28,7 +28,7 @@ const FORBIDDEN: [RegExp, string][] = [
 const shortText = (max: number) => z.string().trim().min(1).max(max);
 
 const agentStatus = z.object({
-  agent: z.string().trim().min(1).describe("id pegawai di office_agents (ara, kira, dinan, cindy, sarah, angga, …)"),
+  agent: z.string().trim().min(1).describe("id pegawai di office_agents (ara, kira, dinan, cindy, sarah, angga, …). Tugas pribadi owner → sarah; tugas Social Slay Club → ara"),
   status: z.enum(STATUSES).describe("waiting = nunggu kamu, review = siap dicek, working = kerja, blocked = terhambat, idle = santai"),
   bubble: shortText(80).describe('Satu kalimat umum, mis. "Nunggu kamu: rencana video" — tanpa nama klien, nominal, nomor HP, link'),
   counts: z
@@ -58,7 +58,7 @@ export const OFFICE_TOOLS = [
   {
     name: "update_office_status",
     description:
-      "Modul Kantor (admin /admin/kantor): kirim status semua pegawai AI sekaligus dari daftar tugas channel Claude Duet. Status utama per pegawai dengan prioritas: waiting (ada tugas Ready for you) > review (selesai, tinggal ditandai) > working > blocked > idle. Panggil dry_run true dulu, lalu dry_run false untuk menyimpan.",
+      "Modul Kantor (admin /admin/kantor): kirim status semua pegawai AI sekaligus dari daftar tugas channel Claude Duet. Status utama per pegawai dengan prioritas: waiting (ada tugas Ready for you) > review (selesai, tinggal ditandai) > working > blocked > idle. Panggil dry_run true dulu, lalu dry_run false untuk menyimpan. Pembagian tugas: urusan pribadi owner (personal brand Arya, keuangan BCA pribadi owner — hanya dibaca dan dilaporkan, tidak dicatat) → sarah; urusan Social Slay Club (keuangan Social Slay: booking Ayo dicocokkan dengan activity Kuyy, BCA Bisnis, pembayaran Social Slay dari BCA pribadi; activity Kuyy yang belum ada di Slay Club, venue baru, invoice, jadwal, daftar tugas, koordinasi dengan channel divisi lain) → ara.",
     schema: updateInput,
     run: async (args: z.infer<typeof updateInput>): Promise<ToolResult> => {
       const errors: string[] = [];
