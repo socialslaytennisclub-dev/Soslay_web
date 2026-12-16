@@ -30,7 +30,13 @@ export function AdminSidebar({ memberCount, ordersToProcess, pendingRedemptions,
   const [open, setOpen] = useState(false);
 
   const groups: { label: string; items: NavItem[] }[] = [
-    { label: "Umum", items: [{ label: "Overview", href: "/admin", icon: "squares-four", ready: true }] },
+    {
+      label: "Umum",
+      items: [
+        { label: "Overview", href: "/admin", icon: "squares-four", ready: true },
+        { label: "Kantor", href: "/admin/kantor", icon: "buildings", ready: true },
+      ],
+    },
     {
       label: "CRM",
       items: [

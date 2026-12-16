@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 
 /** Menu sidebar per modul izin (Slay Point & Reward ikut izin Members/CRM). */
 const MODULE_HREFS: Record<AdminModule, string[]> = {
-  overview: ["/admin"],
+  overview: ["/admin", "/admin/kantor"],
   members: ["/admin/members", "/admin/points"],
   activities: ["/admin/activities"],
   venues: ["/admin/venues"],

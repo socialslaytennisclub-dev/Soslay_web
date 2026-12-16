@@ -16,6 +16,7 @@ import { getSession, venueOptions } from "@/server/admin/sessions-repo";
 import { saveSession, type SessionInput } from "@/server/admin/actions/sessions";
 import { describeChanges, findActivities, resolveActivityId, sessionInputFrom, shiftVisibleUntil } from "@/server/mcp/activities";
 import { FINANCE_TOOLS } from "@/server/mcp/finance";
+import { OFFICE_TOOLS } from "@/server/mcp/office";
 import { participantLine, paymentChange, paymentLock, pickParticipants, removeLock } from "@/server/mcp/participants";
 
 /**
@@ -547,6 +548,7 @@ export const TOOLS = [
     },
   },
   ...FINANCE_TOOLS,
+  ...OFFICE_TOOLS,
 ] as const;
 
 // io "input": field ber-default (participants) tidak ditandai wajib untuk Claude.
