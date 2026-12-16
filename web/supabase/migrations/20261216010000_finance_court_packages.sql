@@ -126,20 +126,19 @@ begin
     v_share := v_pkg.total_amount / v_pkg.sessions_total;
     v_keep := '{}';
     v_used := 0;
+    v_desc := left('Sewa lapangan (paket) · ' || v_pkg.title, 200);
     for v_link in
-      select s.id, (s.starts_at at time zone 'Asia/Jakarta')::date as d,
-             row_number() over (order by s.starts_at, s.id) as n
-      from sessions s
-      where s.venue_id = p_venue
-        and s.status in ('published', 'completed')
-        and (s.starts_at at time zone 'Asia/Jakarta')::date >= v_pkg.start_date
-        and (v_pkg.closed_on is null or (s.starts_at at time zone 'Asia/Jakarta')::date <= v_pkg.closed_on)
-        and not (s.id = any (v_taken))
-      order by s.starts_at, s.id
+      select x.id, x.d, row_number() over (order by x.starts_at, x.id) as n
+      from (
+        select s.id, s.starts_at, (s.starts_at at time zone 'Asia/Jakarta')::date as d
+        from sessions s
+        where s.venue_id = p_venue and s.status in ('published', 'completed') and not (s.id = any (v_taken))
+      ) x
+      where x.d >= v_pkg.start_date and (v_pkg.closed_on is null or x.d <= v_pkg.closed_on)
+      order by x.starts_at, x.id
       limit v_pkg.sessions_total
     loop
       v_amount := case when v_link.n = v_pkg.sessions_total then v_pkg.total_amount - v_share * (v_pkg.sessions_total - 1) else v_share end;
-      v_desc := left('Sewa lapangan (paket) · ' || v_pkg.title, 200);
       v_tx := null;
       select * into v_tx from finance_transactions
       where source = 'court_package' and source_ref = v_ref and activity_session_id = v_link.id and deleted_at is null
@@ -231,13 +230,14 @@ begin
   end;
   return null;
 end $$;
+-- Draft / batal tidak pernah dikaitkan → insert & hapus activity seperti itu tidak perlu sinkron.
 create trigger sessions_court_package_insert after insert on sessions
-  for each row execute function finance_on_session_court();
+  for each row when (new.status in ('published', 'completed')) execute function finance_on_session_court();
 create trigger sessions_court_package_update after update of venue_id, starts_at, status on sessions
   for each row when ((old.venue_id, old.starts_at, old.status) is distinct from (new.venue_id, new.starts_at, new.status))
   execute function finance_on_session_court();
 create trigger sessions_court_package_delete after delete on sessions
-  for each row execute function finance_on_session_court();
+  for each row when (old.status in ('published', 'completed')) execute function finance_on_session_court();
 
 -- Tombol "Sinkron ulang" di Keuangan → Paket lapangan (Super Admin Keuangan).
 create function finance_court_package_sync(p_package uuid) returns void

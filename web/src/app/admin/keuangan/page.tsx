@@ -13,6 +13,7 @@ import { AdminButton } from "@/components/admin/ui/AdminUI";
 import { cx } from "@/lib/cx";
 import { dateLabel, dateTimeWib, monthLabel, pct, rp, rpShort } from "@/lib/finance/format";
 import { accountBalances, addMonths, asOfFor, deltaPct, firstDay, lastDay, posted, profitLoss, trend } from "@/lib/finance/reports";
+import { isCashAccount } from "@/lib/finance/types";
 import { toTxViews, txFormOptions } from "@/lib/finance/views";
 import { financePage, monthParam } from "@/server/admin/finance-page";
 import pageStyles from "../page.module.css";
@@ -33,7 +34,7 @@ export default async function FinanceSummaryPage({ searchParams }: PageProps<"/a
   const asOf = asOfFor(data, month);
   const balances = accountBalances(data, asOf);
   // "Sewa dibayar di muka" = aset (paket lapangan), bukan kas → tidak ikut kartu saldo kas & bank.
-  const cashAccounts = data.accounts.filter((a) => a.type !== "prepaid" && (a.isActive || (balances.get(a.id) ?? 0) !== 0));
+  const cashAccounts = data.accounts.filter((a) => isCashAccount(a) && (a.isActive || (balances.get(a.id) ?? 0) !== 0));
   const cashTotal = cashAccounts.reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
   const isEmpty = data.transactions.length === 0;
 

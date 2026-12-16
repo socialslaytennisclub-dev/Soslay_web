@@ -8,7 +8,7 @@
  * - Transaksi kategori PPh yang dicatat manual = setoran pajak (mengurangi utang pajak), bukan beban.
  */
 import { isAutoSource, SOURCE_META } from "./sources";
-import type { BalanceItem, FinAccount, FinCategory, FinanceData, FinTx, ReportGroup } from "./types";
+import { isCashAccount, type BalanceItem, type FinAccount, type FinCategory, type FinanceData, type FinTx, type ReportGroup } from "./types";
 
 // ── Tanggal (string YYYY-MM-DD / YYYY-MM) ─────────────────────────────────────
 export const monthOf = (d: string) => d.slice(0, 7);
@@ -349,7 +349,7 @@ export function balanceSheet(data: FinanceData, asOf: string): BalanceSheet {
   const totalAssets = totalCurrentAssets + totalFixedAssets;
   const totalLiabilities = total(liabilities);
   const totalEquity = total(equity);
-  const cashTotal = cashAccounts.filter((a) => a.type !== "prepaid").reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
+  const cashTotal = cashAccounts.filter(isCashAccount).reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
   const lastMonth = monthOf(asOf);
   const cost = profitLoss(data, firstDay(lastMonth), lastDay(lastMonth)).totalExpense;
   return {

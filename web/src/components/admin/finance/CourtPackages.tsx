@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminIcon } from "@/components/admin/ui/AdminIcon";
-import { AdminButton } from "@/components/admin/ui/AdminUI";
+import { AdminButton, PickerInput } from "@/components/admin/ui/AdminUI";
+import { useConfirm } from "@/components/admin/ui/ConfirmDialog";
 import { toast } from "@/components/admin/ui/Toaster";
 import { cx } from "@/lib/cx";
 import { amountDigits, amountDisplay, dateLabel, rp } from "@/lib/finance/format";
-import { closeCourtPackage, deleteCourtPackage, saveCourtPackage, syncCourtPackage, type CourtPackageFieldErrors } from "@/server/admin/actions/court-packages";
+import { closeCourtPackage, deleteCourtPackage, saveCourtPackage, syncCourtPackage, type CourtPackageFieldErrors, type CourtPackageResult } from "@/server/admin/actions/court-packages";
 import type { CourtPackageView, CourtVenue } from "@/server/admin/court-packages-repo";
 import styles from "./Finance.module.css";
 import own from "./CourtPackages.module.css";
@@ -31,6 +32,7 @@ export function CourtPackagesView({ packages, venues, accounts, defaultAccountId
   const [fields, setFields] = useState<CourtPackageFieldErrors>({});
   const [closing, setClosing] = useState<{ pkg: CourtPackageView; date: string } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [confirm, confirmDialog] = useConfirm();
 
   const blank = (): Form => ({ venueId: "", title: "", sessionsTotal: "10", totalAmount: "", paidOn: today, startDate: today, accountId: defaultAccountId, note: "" });
   const edit = (p: CourtPackageView): Form => ({ id: p.id, venueId: p.venueId, title: p.title, sessionsTotal: String(p.sessionsTotal), totalAmount: String(p.totalAmount), paidOn: p.paidOn, startDate: p.startDate, accountId: p.accountId, note: p.note ?? "" });
@@ -39,35 +41,28 @@ export function CourtPackagesView({ packages, venues, accounts, defaultAccountId
     setForm(f);
   };
 
-  const run = (fn: () => Promise<{ ok: boolean }>, after?: () => void) =>
+  /** Jalankan aksi → toast hasilnya (kecuali error per isian, yang tampil di form) → refresh. */
+  const run = (fn: () => Promise<CourtPackageResult>, after?: () => void) =>
     start(async () => {
       const r = await fn();
-      toast.result(r as Parameters<typeof toast.result>[0]);
+      if (!r.ok && r.fields) return setFields(r.fields);
+      toast.result(r);
       if (r.ok) {
         after?.();
         router.refresh();
       }
     });
 
-  const submit = () => {
-    if (!form) return;
-    start(async () => {
-      const r = await saveCourtPackage({ ...form, sessionsTotal: Number(form.sessionsTotal || 0), totalAmount: Number(form.totalAmount || 0) });
-      if (!r.ok) {
-        setFields(r.fields ?? {});
-        if (!r.fields) toast.result(r);
-        return;
-      }
-      toast.result(r);
-      setForm(null);
-      router.refresh();
-    });
+  const submit = () => form && run(() => saveCourtPackage({ ...form, sessionsTotal: Number(form.sessionsTotal || 0), totalAmount: Number(form.totalAmount || 0) }), () => setForm(null));
+  const remove = async (p: CourtPackageView) => {
+    if (await confirm({ title: `Hapus ${p.title}?`, body: "Transaksi bayar & biaya per activity-nya ikut dihapus.", confirmLabel: "Hapus" })) run(() => deleteCourtPackage(p.id));
   };
 
   const n = Number(form?.sessionsTotal || 0);
   const total = Number(form?.totalAmount || 0);
   const preview = n > 0 && total > 0 ? Math.floor(total / n) : null;
   const venueOptions = venues.filter((v) => v.isActive || v.id === form?.venueId);
+  const inputCls = (k: keyof CourtPackageFieldErrors) => cx(styles.input, fields[k] && styles.inputError);
   const err = (k: keyof CourtPackageFieldErrors) => fields[k] && <span className={styles.errorText}>{fields[k]}</span>;
 
   return (
@@ -112,27 +107,20 @@ export function CourtPackagesView({ packages, venues, accounts, defaultAccountId
                   </div>
 
                   <div className={own.stats}>
-                    <div>
-                      <span className={own.statLabel}>Sesi terpakai</span>
-                      <span className={own.statValue}>
-                        {p.used} / {p.sessionsTotal}
-                      </span>
-                    </div>
-                    <div>
-                      <span className={own.statLabel}>Biaya per sesi</span>
-                      <span className={own.statValue}>{rp(p.perSession)}</span>
-                    </div>
-                    <div>
-                      <span className={own.statLabel}>Total bayar</span>
-                      <span className={own.statValue}>{rp(p.totalAmount)}</span>
-                    </div>
-                    <div>
-                      <span className={own.statLabel}>Sisa nilai</span>
-                      <span className={own.statValue}>{rp(p.remaining)}</span>
-                    </div>
+                    {[
+                      ["Sesi terpakai", `${p.used} / ${p.sessionsTotal}`],
+                      ["Biaya per sesi", rp(p.perSession)],
+                      ["Total bayar", rp(p.totalAmount)],
+                      ["Sisa nilai", rp(p.remaining)],
+                    ].map(([label, value]) => (
+                      <div key={label}>
+                        <span className={styles.statLabel}>{label}</span>
+                        <span className={own.statValue}>{value}</span>
+                      </div>
+                    ))}
                   </div>
-                  <div className={own.bar} aria-hidden>
-                    <i style={{ width: `${Math.min(100, (p.used / p.sessionsTotal) * 100)}%` }} />
+                  <div className={styles.track} aria-hidden>
+                    <div className={styles.fill} style={{ width: `${Math.min(100, (p.used / p.sessionsTotal) * 100)}%` }} />
                   </div>
                   {p.note && <p className={own.note}>{p.note}</p>}
 
@@ -156,14 +144,7 @@ export function CourtPackagesView({ packages, venues, accounts, defaultAccountId
                     <button type="button" className={styles.link} disabled={pending} onClick={() => run(() => syncCourtPackage(p.id))}>
                       <AdminIcon name="arrows-clockwise" size={14} /> Sinkron
                     </button>
-                    <button
-                      type="button"
-                      className={cx(styles.link, own.danger)}
-                      disabled={pending}
-                      onClick={() => {
-                        if (window.confirm(`Hapus "${p.title}"? Transaksi bayar & biaya per activity-nya ikut dihapus.`)) run(() => deleteCourtPackage(p.id));
-                      }}
-                    >
+                    <button type="button" className={cx(styles.link, own.danger)} disabled={pending} onClick={() => remove(p)}>
                       Hapus
                     </button>
                   </div>
@@ -217,7 +198,7 @@ export function CourtPackagesView({ packages, venues, accounts, defaultAccountId
           <div className={own.form}>
             <label className={styles.field}>
               <span>Venue</span>
-              <select className={cx(styles.input, fields.venueId && styles.inputError)} value={form.venueId} onChange={(e) => setForm({ ...form, venueId: e.target.value })}>
+              <select className={inputCls("venueId")} value={form.venueId} onChange={(e) => setForm({ ...form, venueId: e.target.value })}>
                 <option value="">Pilih venue…</option>
                 {venueOptions.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -230,32 +211,32 @@ export function CourtPackagesView({ packages, venues, accounts, defaultAccountId
             <div className={styles.fieldRow}>
               <label className={styles.field}>
                 <span>Jumlah sesi</span>
-                <input className={cx(styles.input, fields.sessionsTotal && styles.inputError)} inputMode="numeric" value={form.sessionsTotal} onChange={(e) => setForm({ ...form, sessionsTotal: e.target.value.replace(/\D/g, "").slice(0, 3) })} />
+                <input className={inputCls("sessionsTotal")} inputMode="numeric" value={form.sessionsTotal} onChange={(e) => setForm({ ...form, sessionsTotal: e.target.value.replace(/\D/g, "").slice(0, 3) })} />
                 {err("sessionsTotal")}
               </label>
               <label className={styles.field}>
                 <span>Total bayar</span>
                 <span className={styles.money}>
                   <span>Rp</span>
-                  <input className={cx(styles.input, fields.totalAmount && styles.inputError)} inputMode="numeric" value={amountDisplay(form.totalAmount)} onChange={(e) => setForm({ ...form, totalAmount: amountDigits(e.target.value) })} />
+                  <input className={inputCls("totalAmount")} inputMode="numeric" value={amountDisplay(form.totalAmount)} onChange={(e) => setForm({ ...form, totalAmount: amountDigits(e.target.value) })} />
                 </span>
                 {err("totalAmount")}
               </label>
               <label className={styles.field}>
                 <span>Tanggal bayar</span>
-                <input type="date" className={cx(styles.input, fields.paidOn && styles.inputError)} max={today} value={form.paidOn} onChange={(e) => setForm({ ...form, paidOn: e.target.value })} />
+                <PickerInput type="date" className={inputCls("paidOn")} max={today} value={form.paidOn} onChange={(e) => setForm({ ...form, paidOn: e.target.value })} />
                 {err("paidOn")}
               </label>
               <label className={styles.field}>
                 <span>Mulai berlaku</span>
-                <input type="date" className={cx(styles.input, fields.startDate && styles.inputError)} value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+                <PickerInput type="date" className={inputCls("startDate")} value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
                 <small>Activity di venue ini sejak tanggal ini dikaitkan otomatis.</small>
                 {err("startDate")}
               </label>
             </div>
             <label className={styles.field}>
               <span>Akun sumber</span>
-              <select className={cx(styles.input, fields.accountId && styles.inputError)} value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })}>
+              <select className={inputCls("accountId")} value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })}>
                 <option value="">Pilih akun…</option>
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -302,11 +283,12 @@ export function CourtPackagesView({ packages, venues, accounts, defaultAccountId
             </p>
             <label className={styles.field}>
               <span>Tanggal tutup</span>
-              <input type="date" className={styles.input} min={closing.pkg.startDate} max={today} value={closing.date} onChange={(e) => setClosing({ ...closing, date: e.target.value })} />
+              <PickerInput type="date" className={styles.input} min={closing.pkg.startDate} max={today} value={closing.date} onChange={(e) => setClosing({ ...closing, date: e.target.value })} />
             </label>
           </div>
         )}
       </FinanceModal>
+      {confirmDialog}
     </>
   );
 }

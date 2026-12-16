@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { CourtPackagesView } from "@/components/admin/finance/CourtPackages";
 import { FinanceTabs, PageHead } from "@/components/admin/finance/FinanceUI";
 import { AdminTopbar } from "@/components/admin/shell/AdminTopbar";
+import { canPayVenue } from "@/lib/finance/types";
+import { defaultBankAccountId } from "@/lib/finance/views";
 import { courtPackageViews, getCourtPackages } from "@/server/admin/court-packages-repo";
 import { financePage } from "@/server/admin/finance-page";
 import pageStyles from "../../page.module.css";
@@ -10,13 +12,12 @@ export const metadata: Metadata = { title: "Paket lapangan" };
 
 /** Keuangan → Paket lapangan: sewa lapangan bayar di muka untuk N sesi, dibebankan per activity. */
 export default async function CourtPackagesPage() {
-  const ctx = await financePage("full");
+  const [ctx, { packages, venues }] = await Promise.all([financePage("full"), getCourtPackages()]);
   if (!ctx) return null;
   const { data, role } = ctx;
-  const { packages, venues } = await getCourtPackages();
   const views = courtPackageViews(data, packages, venues);
-  const accounts = data.accounts.filter((a) => a.isActive && (a.type === "bank" || a.type === "cash")).map((a) => ({ id: a.id, name: a.name }));
-  const fallback = data.settings.defaultBankAccountId ?? data.accounts.find((a) => a.systemKey === "bank_main")?.id ?? "";
+  const accounts = data.accounts.filter((a) => a.isActive && canPayVenue(a)).map((a) => ({ id: a.id, name: a.name }));
+  const fallback = defaultBankAccountId(data) ?? "";
   const defaultAccountId = accounts.some((a) => a.id === fallback) ? fallback : (accounts[0]?.id ?? "");
   return (
     <>

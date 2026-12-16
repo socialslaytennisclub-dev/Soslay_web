@@ -51,29 +51,10 @@
   gap: 2px;
 }
 
-.statLabel {
-  font-size: 12px;
-  color: var(--color-indigo-muted);
-}
-
 .statValue {
   font-family: var(--font-display);
   font-weight: var(--weight-semibold);
   font-size: 15px;
-}
-
-.bar {
-  height: 6px;
-  overflow: hidden;
-  border-radius: var(--radius-full);
-  background: var(--color-indigo-50);
-}
-
-.bar > i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--color-indigo-600);
 }
 
 .note {

@@ -2,7 +2,7 @@
 import { dateLabel, rp } from "./format";
 import { groupTransactions, posted, signedAmount, type TxRow } from "./reports";
 import { canEditTx, isAutoSource, SOURCE_META } from "./sources";
-import type { FinanceData, FinanceRole, FinCategory, FinTx } from "./types";
+import { isCashAccount, type FinanceData, type FinanceRole, type FinCategory, type FinTx } from "./types";
 
 export type TxView = {
   key: string;
@@ -90,20 +90,23 @@ export function selectableCategory(data: FinanceData, c: FinCategory, currentCat
   return !c.isArchived || c.id === currentCategoryId;
 }
 
+/** Akun bank default: pilihan di Pengaturan, kalau tidak ada → Rekening BCA utama. */
+export const defaultBankAccountId = (data: FinanceData) => data.settings.defaultBankAccountId ?? data.accounts.find((a) => a.systemKey === "bank_main")?.id ?? null;
+
 /** Opsi form Catat transaksi. */
 export function txFormOptions(data: FinanceData, role: FinanceRole, userName: string) {
   return {
     role,
     userName,
     today: data.today,
-    accounts: data.accounts.filter((a) => a.isActive).map((a) => ({ id: a.id, name: a.name, systemKey: a.systemKey })),
+    accounts: data.accounts.filter((a) => a.isActive && isCashAccount(a)).map((a) => ({ id: a.id, name: a.name, systemKey: a.systemKey })),
     // Kategori arsip ikut dikirim (ditandai) — form hanya menampilkannya untuk transaksi yang memakainya.
     categories: data.categories
       .filter((c) => selectableCategory(data, c, c.id))
       .map((c) => ({ id: c.id, name: c.systemKey === "tax" ? `${c.name} (setoran)` : c.name, kind: c.kind, systemKey: c.systemKey, archived: c.isArchived })),
     sessions: data.sessions.slice(0, 300).map((s) => ({ id: s.id, label: `${s.title} · ${dateLabel(s.startsAt.slice(0, 10))} · ${s.venueName}` })),
     trips: data.trips.map((t) => ({ id: t.id, label: `${t.title} · ${dateLabel(t.startsOn)}${t.draft ? " · draft" : ""}` })),
-    defaultAccountId: data.settings.defaultBankAccountId ?? data.accounts.find((a) => a.systemKey === "bank_main")?.id ?? null,
+    defaultAccountId: defaultBankAccountId(data),
   };
 }
 

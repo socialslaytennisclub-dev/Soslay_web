@@ -21,7 +21,6 @@ export type CourtPackage = {
   accountId: string;
   note: string | null;
   closedOn: string | null;
-  createdAt: string;
 };
 
 export type CourtVenue = { id: string; name: string; isActive: boolean };
@@ -34,9 +33,7 @@ export type CourtPackageView = CourtPackage & {
   /** Biaya per sesi (total ÷ N, dibulatkan ke bawah — sisa pembulatan di slot terakhir). */
   perSession: number;
   used: number;
-  /** Nilai yang sudah dibebankan (pemakaian + sisa saat ditutup). */
-  expensed: number;
-  /** Sisa nilai yang belum dibebankan. */
+  /** Sisa nilai yang belum dibebankan (total − pemakaian − sisa saat ditutup). */
   remaining: number;
   status: "active" | "used_up" | "closed";
   links: CourtPackageLink[];
@@ -54,7 +51,6 @@ type PackageRow = {
   account_id: string;
   note: string | null;
   closed_on: string | null;
-  created_at: string;
 };
 
 /** Paket aktif (belum dihapus) + daftar venue. Mode demo: belum ada paket; venue dari data demo. */
@@ -66,7 +62,7 @@ export const getCourtPackages = cache(async (): Promise<{ packages: CourtPackage
   }
   const supabase = await createSupabaseServerClient();
   const [pk, vn] = await Promise.all([
-    supabase.from("finance_court_packages").select("id, venue_id, title, sessions_total, total_amount, paid_on, start_date, account_id, note, closed_on, created_at").is("deleted_at", null).order("start_date", { ascending: false }).order("created_at", { ascending: false }),
+    supabase.from("finance_court_packages").select("id, venue_id, title, sessions_total, total_amount, paid_on, start_date, account_id, note, closed_on").is("deleted_at", null).order("start_date", { ascending: false }).order("created_at", { ascending: false }),
     supabase.from("venues").select("id, name, is_active").order("name"),
   ]);
   if (pk.error) throw new Error(`Gagal memuat paket lapangan: ${pk.error.message}`);
@@ -83,7 +79,6 @@ export const getCourtPackages = cache(async (): Promise<{ packages: CourtPackage
       accountId: p.account_id,
       note: p.note,
       closedOn: p.closed_on,
-      createdAt: p.created_at,
     })),
     venues: ((vn.data ?? []) as { id: string; name: string; is_active: boolean }[]).map((v) => ({ id: v.id, name: v.name, isActive: v.is_active })),
   };
@@ -118,7 +113,6 @@ export function courtPackageViews(data: FinanceData, packages: CourtPackage[], v
       accountName: accountName.get(p.accountId) ?? "—",
       perSession: Math.floor(p.totalAmount / p.sessionsTotal),
       used,
-      expensed,
       remaining: p.totalAmount - expensed,
       status: p.closedOn ? "closed" : used >= p.sessionsTotal ? "used_up" : "active",
       links,

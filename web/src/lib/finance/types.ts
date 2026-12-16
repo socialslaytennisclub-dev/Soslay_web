@@ -5,7 +5,12 @@
  */
 
 /** prepaid = "Sewa dibayar di muka" (paket sewa lapangan) — aset, bukan kas. */
-export type AccountType = "bank" | "payment_gateway" | "cash" | "platform" | "prepaid";
+export const ACCOUNT_TYPES = ["bank", "payment_gateway", "cash", "platform", "prepaid"] as const;
+export type AccountType = (typeof ACCOUNT_TYPES)[number];
+/** Akun kas & bank (saldo uang) — bukan aset dibayar di muka. Hanya akun ini yang dipakai transaksi manual & kartu saldo kas. */
+export const isCashAccount = (a: { type: string }) => a.type !== "prepaid";
+/** Akun yang bisa membayar venue (paket lapangan): rekening bank / kas. */
+export const canPayVenue = (a: { type: string }) => a.type === "bank" || a.type === "cash";
 export type CategoryKind = "income" | "expense";
 export type ReportGroup = "revenue" | "cogs" | "opex" | "tax";
 export type TxType = "income" | "expense" | "transfer" | "owner_withdrawal" | "owner_contribution";
