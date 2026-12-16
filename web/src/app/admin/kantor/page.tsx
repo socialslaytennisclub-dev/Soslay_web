@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Kantor — Admin SOSLAY", robots: { 
 /** ?jam=HH:MM → waktu hari ini (WIB) pada jam itu. */
 function simStart(jam: unknown): number | null {
   const m = typeof jam === "string" ? /^(\d{1,2})[:.](\d{2})$/.exec(jam) : null;
-  if (!m) return null;
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
   const wibToday = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
   return Date.parse(`${wibToday}T${m[1].padStart(2, "0")}:${m[2]}:00+07:00`);
 }

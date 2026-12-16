@@ -4,7 +4,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { AgentLook, RoomId } from "@/lib/office/types";
-import { GREET, placeFacing, placeSeat, route, roomAt, type Place, type Vec2 } from "./layout";
+import { GREET, HUB, fromHub, placeFacing, placeSeat, route, roomAt, type Place, type Vec2 } from "./layout";
 import type { OfficeStore } from "./store";
 import { GEO } from "./geometry";
 
@@ -54,9 +54,14 @@ type MoveState = {
   visible: boolean;
   carry: boolean;
   current: Place;
+  /** Asal jalur yang sedang ditempuh + titik yang sudah dilewati (untuk dialihkan di tengah jalan). */
+  origin: Place;
+  trail: Vec2[];
   dim: number;
   t: number;
 };
+
+const placeKey = (p: Place) => JSON.stringify(p.kind === "desk" ? { k: "desk", d: p.desk.id } : p);
 
 function useMaterials(look: AgentLook) {
   return useMemo(() => {
@@ -109,6 +114,8 @@ export function Chibi({ id, look, place, pose, store, focus, onSelect, instant =
       visible: true,
       carry: false,
       current: place,
+      origin: place,
+      trail: [],
       dim: 1,
       t: [...id].reduce((h, c) => h + c.charCodeAt(0), 0) % 10,
     };
@@ -125,19 +132,31 @@ export function Chibi({ id, look, place, pose, store, focus, onSelect, instant =
       // Datang dari luar lewat lobi.
       [s.x, s.z] = placeSeat({ kind: "out" });
       s.visible = true;
-      s.current = { kind: "out" };
+      s.current = s.origin = { kind: "out" };
     }
   }
 
   // Tempat tujuan berubah → susun jalur baru.
-  const placeKey = JSON.stringify(place.kind === "desk" ? { k: "desk", d: place.desk.id } : place);
+  const key = placeKey(place);
   useEffect(() => {
     if (fixed) return;
     const s = st.current!;
     const from = s.current;
-    const fromKey = JSON.stringify(from.kind === "desk" ? { k: "desk", d: from.desk.id } : from);
-    if (fromKey === placeKey && !s.moving) return;
-    const pts = route(from, place);
+    const midWalk = s.moving && s.steps.length > 0;
+    if (placeKey(from) === key && !midWalk) return;
+    let pts: Vec2[];
+    if (midWalk) {
+      // Dialihkan di tengah jalan: lanjut/kembali ke HUB lewat titik jalur lama (tidak memotong tembok), baru ke tujuan baru.
+      const here: Vec2 = [s.x, s.z];
+      const ahead = s.steps.map((x) => x.to);
+      const hubAhead = ahead.indexOf(HUB);
+      const hubBehind = s.trail.lastIndexOf(HUB);
+      if (hubAhead >= 0) pts = [here, ...ahead.slice(0, hubAhead + 1), ...fromHub(place).slice(1)];
+      else if (hubBehind >= 0) pts = [here, ...s.trail.slice(hubBehind).reverse(), ...fromHub(place).slice(1)];
+      else pts = [here, ...[...s.trail].reverse(), ...route(s.origin, place).slice(1)];
+    } else {
+      pts = route(from, place);
+    }
     const steps: Step[] = [];
     if (from.kind === "desk" && place.kind === "out") steps.push({ to: [s.x, s.z], wait: 2.4, act: "tidy" });
     for (const p of pts.slice(1)) steps.push(p === GREET ? { to: p, wait: 1.3, act: "wave" } : { to: p });
@@ -145,9 +164,11 @@ export function Chibi({ id, look, place, pose, store, focus, onSelect, instant =
     s.moving = true;
     s.visible = true;
     s.carry = from.kind === "out" || place.kind === "out";
+    s.origin = midWalk ? s.origin : from;
+    s.trail = [pts[0]];
     s.current = place;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placeKey]);
+  }, [key]);
 
   useFrame((_, dt) => {
     const s = st.current!;
@@ -190,6 +211,7 @@ export function Chibi({ id, look, place, pose, store, focus, onSelect, instant =
             s.facing += Math.atan2(Math.sin(target - s.facing), Math.cos(target - s.facing)) * Math.min(1, dt * 8);
           }
         } else {
+          s.trail.push(step.to);
           s.steps.shift();
         }
       }

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import * as THREE from "three";
 import type { AgentLook, OfficeAgent, RoomId } from "@/lib/office/types";
 import { GEO } from "./geometry";
-import { DESKS, MEETING_CENTER, MEETING_CHAIRS, OWNER_GUEST_CHAIRS, ROOMS, TOWNHALL_CHAIRS, deskSeat, type Desk, type Rect } from "./layout";
+import { DESKS, MEETING_CENTER, MEETING_CHAIRS, OWNER_GUEST_CHAIRS, ROOMS, TOWNHALL_CHAIRS, deskSeat, meetingSeat, type Desk, type Rect } from "./layout";
 import { ScopeContext, useMat } from "./materials";
 
 type V3 = [number, number, number];
@@ -441,8 +441,8 @@ export function Building({ agents, onRoom, courtLights }: BuildingProps) {
         <Cyl p={[MEETING_CENTER[0], 0.74, MEETING_CENTER[1]]} r={0.7} h={0.05} c={C.white} />
         <Plant p={[MEETING_CENTER[0], MEETING_CENTER[1]]} s={0.35} />
         {Array.from({ length: MEETING_CHAIRS }, (_, i) => {
+          const p = meetingSeat(i);
           const a = (i / MEETING_CHAIRS) * Math.PI * 2 + Math.PI / 4;
-          const p: [number, number] = [MEETING_CENTER[0] + Math.sin(a) * 1.45, MEETING_CENTER[1] + Math.cos(a) * 1.45];
           return <Chair key={i} p={p} facing={a + Math.PI} c="#9a9ea8" />;
         })}
         <RoomHit id="meeting" onRoom={onRoom} />

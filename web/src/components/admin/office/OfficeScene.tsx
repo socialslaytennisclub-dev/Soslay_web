@@ -285,7 +285,8 @@ export default function OfficeScene(props: SceneProps) {
   return (
     <Canvas
       orthographic
-      shadows
+      // PCFSoftShadowMap (bawaan `shadows`) sudah dihapus di three r18x → pakai PCF biasa.
+      shadows="percentage"
       dpr={[1, 2]}
       camera={{ position: [48, 80, 80], zoom: 14, near: 20, far: 160 }}
       gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}

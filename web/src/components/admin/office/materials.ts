@@ -24,7 +24,7 @@ export class MaterialBank {
         transparent: opts.opacity !== undefined && opts.opacity < 1,
         opacity: opts.opacity ?? 1,
         depthWrite: !(opts.opacity !== undefined && opts.opacity < 0.6),
-        emissive: opts.emissive ? new THREE.Color(opts.emissive) : undefined,
+        emissive: new THREE.Color(opts.emissive ?? "#000000"),
         emissiveIntensity: opts.emissiveIntensity ?? 0,
       });
       this.cache.set(key, mat);

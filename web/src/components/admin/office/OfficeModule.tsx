@@ -65,6 +65,7 @@ const fmtMinutes = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")
 const fmtWhen = (iso: string) => `${fmtDay(iso)} · ${fmtTime(iso)} WIB`;
 
 type Sim = { start: number | null; speed: number };
+const REAL_TIME: Sim = { start: null, speed: 1 };
 
 /** Jam halaman: jam asli, atau jam simulasi (?jam=HH:MM&cepat=N) untuk mengetes adegan datang/pulang & malam. */
 function useClock(sim: Sim, everyMs: number) {
@@ -131,8 +132,10 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
     };
   }, [ready, demoActive, demoScenes]);
 
-  // Diperiksa per 15 detik: lagi ngobrol sama owner / meeting dengan owner (kadaluarsa bila lama tidak diperbarui).
-  const tick = ready ? Math.floor(now / 15_000) * 15_000 : 0;
+  // Diperiksa per 15 detik dengan jam ASLI (bukan jam simulasi): owner_chat_at / owner_meeting.updated_at
+  // adalah waktu nyata, jadi kadaluarsanya tidak ikut ?jam= / ?cepat=.
+  const realNow = useClock(REAL_TIME, 15_000);
+  const tick = ready && realNow > 0 ? Math.floor(realNow / 15_000) * 15_000 : 0;
   const chatting = useMemo(() => {
     const ids = new Set<string>();
     for (const a of data.agents) {
@@ -682,7 +685,7 @@ function Inspector({ data, selected, focus, statuses, agentById, places, live, p
             </dt>
             <dd>
               {locationText(agent, places.get(agent.id), minutes)}
-              {away && s?.status === "waiting" ? " · tugasnya muncul lagi besok pagi" : ""}
+              {away && s?.status === "waiting" ? " · tugasnya tetap menunggu jawabanmu" : ""}
             </dd>
           </div>
         </dl>

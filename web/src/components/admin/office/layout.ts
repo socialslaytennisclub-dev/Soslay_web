@@ -146,10 +146,12 @@ function townhallSeat(i: number): Vec2 {
 }
 
 export const MEETING_CHAIRS = 4;
-function meetingSeat(i: number): Vec2 {
+const meetingPoint = (i: number, r: number): Vec2 => {
   const a = (i / MEETING_CHAIRS) * Math.PI * 2 + Math.PI / 4;
-  return [MEETING_CENTER[0] + Math.sin(a) * 1.45, MEETING_CENTER[1] + Math.cos(a) * 1.45];
-}
+  return [MEETING_CENTER[0] + Math.sin(a) * r, MEETING_CENTER[1] + Math.cos(a) * r];
+};
+/** Kursi meeting ke-i (0 = depan-kanan, searah jarum jam). */
+export const meetingSeat = (i: number): Vec2 => meetingPoint(i, 1.45);
 
 function toHub(p: Place): Vec2[] {
   switch (p.kind) {
@@ -162,7 +164,14 @@ function toHub(p: Place): Vec2[] {
       return [s, [8.15, s[1]], [8.15, -3], [4, -1.2], CORRIDOR, HUB];
     }
     case "meeting":
-      return [meetingSeat(p.seat), [MEETING_CENTER[0] - 2.4, MEETING_CENTER[1] + 1.8], HUB];
+      // Keluar lewat sisi luar karpet (kursi 1 & 2 di belakang meja memutar dulu), tidak menembus meja.
+      return [
+        meetingSeat(p.seat),
+        meetingPoint(p.seat, 2.1),
+        ...(p.seat === 1 ? [meetingPoint(0, 2.1)] : p.seat === 2 ? [meetingPoint(3, 2.1)] : []),
+        [MEETING_CENTER[0] - 2.4, MEETING_CENTER[1] + 1.8],
+        HUB,
+      ];
     case "ownerchat": {
       const s = ownerGuestSeat(p.seat);
       return [s, [s[0], OWNER_AISLE_Z], [4.6, OWNER_AISLE_Z], [4.2, 6.6], [2, 6.6], HUB];
@@ -181,6 +190,9 @@ function ownerRoomRoute(from: Place, to: Place): Vec2[] | null {
   const path: Vec2[] = [seat, [gap, seat[1]], [gap, OWNER_AISLE_Z], [guest[0], OWNER_AISLE_Z], guest];
   return from.kind === "desk" ? path : path.reverse();
 }
+
+/** Jalur dari HUB ke tempat tujuan (titik pertama = HUB). */
+export const fromHub = (p: Place): Vec2[] => toHub(p).reverse();
 
 /** Jalur dari satu tempat ke tempat lain (lewat HUB). Titik pertama = posisi awal. */
 export function route(from: Place, to: Place): Vec2[] {
