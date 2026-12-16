@@ -11,6 +11,7 @@ export const FINANCE_TABS = [
   { key: "transaksi", label: "Transaksi", href: "/admin/keuangan/transaksi" },
   { key: "laba-rugi", label: "Laba Rugi", href: "/admin/keuangan/laba-rugi" },
   { key: "event", label: "Per event", href: "/admin/keuangan/event" },
+  { key: "paket", label: "Paket lapangan", href: "/admin/keuangan/paket-lapangan" },
   { key: "neraca", label: "Neraca", href: "/admin/keuangan/neraca" },
   { key: "tahunan", label: "Tahunan", href: "/admin/keuangan/tahunan" },
 ] as const;

@@ -298,7 +298,7 @@ export async function saveAccount(input: { id?: string; name: string; type: stri
   if ("error" in auth) return fail(auth.error);
   const name = input.name.trim();
   if (!name) return fail("Isi nama akun.");
-  if (!["bank", "payment_gateway", "cash", "platform"].includes(input.type)) return fail("Jenis akun tidak valid.");
+  if (!["bank", "payment_gateway", "cash", "platform", "prepaid"].includes(input.type)) return fail("Jenis akun tidak valid.");
   const supabase = await createSupabaseServerClient();
   const row = { name, type: input.type, account_no_masked: input.accountNoMasked?.trim() || null, note: input.note?.trim() || null, is_active: input.isActive ?? true };
   if (input.id) {

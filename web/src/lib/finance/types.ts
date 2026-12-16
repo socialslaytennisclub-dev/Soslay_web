@@ -4,7 +4,8 @@
  * bisa diganti tanpa menyentuh komponen.
  */
 
-export type AccountType = "bank" | "payment_gateway" | "cash" | "platform";
+/** prepaid = "Sewa dibayar di muka" (paket sewa lapangan) — aset, bukan kas. */
+export type AccountType = "bank" | "payment_gateway" | "cash" | "platform" | "prepaid";
 export type CategoryKind = "income" | "expense";
 export type ReportGroup = "revenue" | "cogs" | "opex" | "tax";
 export type TxType = "income" | "expense" | "transfer" | "owner_withdrawal" | "owner_contribution";
@@ -20,6 +21,7 @@ export type TxSource =
   | "transfer_fee"
   | "adjustment"
   | "trip_payment"
+  | "court_package"
   | "depreciation"
   | "tax";
 export type TxTerm = "dp" | "installment" | "settlement";

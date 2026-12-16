@@ -120,7 +120,7 @@ let demoData: FinanceData | undefined;
  */
 export const getPaymentAccounts = cache(async (): Promise<{ accounts: { id: string; name: string }[]; defaultId: string; names: Map<string, string> }> => {
   const pick = (list: { id: string; name: string; type: string; isActive: boolean }[], manual: string | null) => {
-    const accounts = list.filter((a) => a.isActive && a.type !== "platform").map((a) => ({ id: a.id, name: a.name }));
+    const accounts = list.filter((a) => a.isActive && a.type !== "platform" && a.type !== "prepaid").map((a) => ({ id: a.id, name: a.name }));
     return { accounts, defaultId: manual && accounts.some((a) => a.id === manual) ? manual : (accounts[0]?.id ?? ""), names: new Map(list.map((a) => [a.id, a.name])) };
   };
   if (!isSupabaseConfigured) {

@@ -349,7 +349,7 @@ export function balanceSheet(data: FinanceData, asOf: string): BalanceSheet {
   const totalAssets = totalCurrentAssets + totalFixedAssets;
   const totalLiabilities = total(liabilities);
   const totalEquity = total(equity);
-  const cashTotal = cashAccounts.reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
+  const cashTotal = cashAccounts.filter((a) => a.type !== "prepaid").reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
   const lastMonth = monthOf(asOf);
   const cost = profitLoss(data, firstDay(lastMonth), lastDay(lastMonth)).totalExpense;
   return {
