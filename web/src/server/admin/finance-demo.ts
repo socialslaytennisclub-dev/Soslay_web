@@ -47,6 +47,7 @@ const CATS: CatSeed[] = [
   ["cat-food", "Konsumsi & hadiah", "expense", "opex", "Biaya Produksi", null, false, null, ["makan", "konsumsi", "pengeluaran team"]],
   ["cat-software", "Software & langganan", "expense", "opex", "Biaya Produksi", null, false, null, ["utilities", "adobe", "drive", "subscription"]],
   ["cat-transport", "Transportasi", "expense", "opex", "Biaya Produksi", null, false, "Sewa mobil, bensin", ["bensin", "sewa mobil", "sewa mobile", "tol", "parkir"]],
+  ["cat-rpd", "RPD Modal", "expense", "cogs", "Biaya Produksi", null, false, "Modal event RPD: transport, hotel (Agoda), dll.", ["rpd", "agoda", "hiace"]],
   ["cat-merchprod", "Produksi merchandise", "expense", "cogs", "Biaya Produksi", null, false, "Cetak kaos, sample, packaging · masuk baris HPP", ["tshirt", "t-shirt", "cetak", "sample", "packaging", "stempel", "paper bag", "goodiebag", "plastik bag", "custom character"]],
   ["cat-pgfee", "Biaya payment gateway", "expense", "opex", "Biaya Produksi", "pg_fee", false, "Dari potongan pencairan PG", []],
   ["cat-kuyyfee", "Biaya platform Kuyy", "expense", "opex", "Biaya Produksi", "kuyy_fee", false, "Selisih tiket Kuyy vs jumlah withdraw", []],

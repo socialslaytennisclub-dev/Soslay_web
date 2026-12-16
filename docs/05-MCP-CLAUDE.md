@@ -44,7 +44,9 @@ pengeluaran *Biaya platform Kuyy*.
 **Reimburse** (`record_reimbursement`): pengeluaran dari Pocket, kategori sesuai barangnya, keterangan
 "<barang> · dibayar <owner>", catatan "Reimburse dari Pocket Social Slay ke rekening pribadi <owner>".
 
-> Catat reimburse Agoda Rp1.850.000 tanggal 10 Des, dibayar owner, untuk hotel trip.
+Agoda / hotel / transport event RPD → kategori **RPD Modal** (HPP, jurnal "Biaya Produksi"; dibuat oleh migrasi yang sama).
+
+> Catat reimburse Agoda Rp1.850.000 tanggal 10 Des, dibayar owner, kategori RPD Modal.
 
 ## Setup (sekali)
 

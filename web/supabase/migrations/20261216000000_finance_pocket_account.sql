@@ -18,3 +18,16 @@ where not exists (select 1 from finance_accounts where system_key = 'pocket' or 
 insert into finance_category_keywords (category_id, keyword, kind)
 select id, 'penarikan saldo', kind from finance_categories where system_key = 'ticket'
 on conflict (category_id, keyword) do nothing;
+
+-- Kategori pengeluaran "RPD Modal": modal (biaya) event RPD — tiket kereta / pesawat, sewa Hiace, hotel Agoda, dll.
+-- Masuk baris HPP di Laba Rugi; di export jurnal tetap "Biaya Produksi" seperti sheet akuntansi.
+insert into finance_categories (name, kind, report_group, journal_account, note, sort_order)
+values ('RPD Modal', 'expense', 'cogs', 'Biaya Produksi', 'Modal event RPD: transport, hotel (Agoda), dll.', 18)
+on conflict (name, kind) do nothing;
+
+insert into finance_category_keywords (category_id, keyword, kind)
+select c.id, k.keyword, c.kind
+from finance_categories c
+cross join (values ('rpd'), ('agoda'), ('hiace')) as k(keyword)
+where c.name = 'RPD Modal' and c.kind = 'expense'
+on conflict (category_id, keyword) do nothing;
