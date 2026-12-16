@@ -1,0 +1,125 @@
+/* Keuangan → Paket lapangan (kartu paket). Gaya dasar (panel, field, pill) dari Finance.module.css. */
+.list {
+  display: grid;
+  gap: var(--space-16);
+}
+
+.card {
+  display: grid;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  border: 1px solid var(--color-indigo-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-white);
+  font-family: var(--font-ui);
+  color: var(--color-navy-900);
+}
+
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+.cardTitle {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.cardTitle strong {
+  font-family: var(--font-display);
+  font-size: 16px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-12);
+}
+
+@media (min-width: 720px) {
+  .stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.stats > div {
+  display: grid;
+  gap: 2px;
+}
+
+.statValue {
+  font-family: var(--font-display);
+  font-weight: var(--weight-semibold);
+  font-size: 15px;
+}
+
+.note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-indigo-600);
+}
+
+.cardActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.danger {
+  color: var(--color-pink-500);
+}
+
+.links {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: var(--space-12) 0 0;
+  border-top: 1px solid var(--color-indigo-border);
+  list-style: none;
+  font-size: 13px;
+}
+
+.links li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.links a {
+  overflow: hidden;
+  color: var(--color-navy-900);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slot {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: var(--radius-full);
+  background: var(--color-indigo-50);
+  font-size: 11px;
+  font-weight: var(--weight-semibold);
+}
+
+.amount {
+  font-family: var(--font-display);
+  font-weight: var(--weight-semibold);
+  text-align: right;
+}
+
+.form {
+  display: grid;
+  gap: var(--space-16);
+}

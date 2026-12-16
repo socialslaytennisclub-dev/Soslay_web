@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cache } from "react";
 import { todayWib } from "@/lib/finance/format";
-import type { BalanceItem, FinAccount, FinCategory, FinSession, FinSettings, FinTarget, FinTrip, FinTx, FinanceData, FinanceRole, ImportBatch } from "@/lib/finance/types";
+import { isCashAccount, type BalanceItem, type FinAccount, type FinCategory, type FinSession, type FinSettings, type FinTarget, type FinTrip, type FinTx, type FinanceData, type FinanceRole, type ImportBatch } from "@/lib/finance/types";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -120,7 +120,7 @@ let demoData: FinanceData | undefined;
  */
 export const getPaymentAccounts = cache(async (): Promise<{ accounts: { id: string; name: string }[]; defaultId: string; names: Map<string, string> }> => {
   const pick = (list: { id: string; name: string; type: string; isActive: boolean }[], manual: string | null) => {
-    const accounts = list.filter((a) => a.isActive && a.type !== "platform").map((a) => ({ id: a.id, name: a.name }));
+    const accounts = list.filter((a) => a.isActive && a.type !== "platform" && isCashAccount(a)).map((a) => ({ id: a.id, name: a.name }));
     return { accounts, defaultId: manual && accounts.some((a) => a.id === manual) ? manual : (accounts[0]?.id ?? ""), names: new Map(list.map((a) => [a.id, a.name])) };
   };
   if (!isSupabaseConfigured) {

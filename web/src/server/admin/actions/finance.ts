@@ -4,13 +4,14 @@ import { revalidatePath } from "next/cache";
 import { accountBalances } from "@/lib/finance/reports";
 import { canEditTx, SOURCE_META } from "@/lib/finance/sources";
 import { selectableCategory } from "@/lib/finance/views";
-import type { BalanceItemKey, FinanceRole, TxTerm, TxType } from "@/lib/finance/types";
+import { ACCOUNT_TYPES, isCashAccount, type BalanceItemKey, type TxTerm, type TxType } from "@/lib/finance/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { uploadPrivateFile } from "@/server/storage";
 import { getAdminSession } from "../session";
-import { FINANCE_PROOF_BUCKET, financeRole, getFinanceData } from "../finance-repo";
+import { FINANCE_PROOF_BUCKET, getFinanceData } from "../finance-repo";
 import { readFirstSheet } from "../xlsx";
-import { audit, done, fail, type ActionResult } from "./common";
+import { done, fail, type ActionResult } from "./common";
+import { DEMO_ERROR, financeLog, refreshFinance, requireFinance, ymd } from "./finance-auth";
 
 /**
  * Server actions modul Keuangan (§4, §7, §9). Setiap aksi dicek di server (bukan hanya UI):
@@ -21,32 +22,8 @@ import { audit, done, fail, type ActionResult } from "./common";
 const PROOF_TYPES = { "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" };
 const MAX_PROOF = 5 * 1024 * 1024;
 
-type Auth = { userId: string; name: string; role: FinanceRole };
-const DEMO_ERROR = "Mode demo: sambungkan Supabase untuk menyimpan.";
+const refresh = refreshFinance;
 
-async function requireFinance(level: "record" | "full"): Promise<Auth | { error: string }> {
-  const session = await getAdminSession();
-  if (session.mode === "demo") return { error: DEMO_ERROR };
-  if (session.mode === "denied") return { error: "Sesi admin berakhir — masuk lagi lewat /masuk/admin." };
-  const role = financeRole(session);
-  if (!role) return { error: "Kamu tidak punya akses Keuangan." };
-  if (level === "full" && role !== "full") return { error: "Hanya Super Admin yang bisa melakukan ini." };
-  return { userId: session.userId, name: session.name, role };
-}
-
-async function financeLog(actorId: string, entity: string, entityId: string | null, action: string, before: unknown, after: unknown) {
-  const supabase = await createSupabaseServerClient();
-  await Promise.all([
-    supabase.from("finance_audit_logs").insert({ entity, entity_id: entityId, action, before: before ?? null, after: after ?? null, actor_id: actorId }),
-    audit(actorId, `Keuangan · ${action}`, `finance_${entity}`, entityId ?? undefined),
-  ]);
-}
-
-function refresh() {
-  revalidatePath("/admin/keuangan", "layout");
-}
-
-const ymd = /^\d{4}-\d{2}-\d{2}$/;
 const toInt = (v: unknown) => {
   const n = typeof v === "number" ? v : Number(String(v ?? "").replace(/[^\d-]/g, ""));
   return Number.isFinite(n) ? Math.round(n) : Number.NaN;
@@ -98,9 +75,9 @@ export async function saveTransaction(formData: FormData): Promise<TxResult> {
     if (!category) fields.categoryId = "Pilih kategori.";
     else if (category.kind !== type || !selectableCategory(data, category, existingTx?.categoryId)) fields.categoryId = "Kategori ini tidak bisa dipilih.";
   }
-  if (!data.accounts.some((a) => a.id === accountId && a.isActive)) fields.accountId = "Pilih akun.";
+  if (!data.accounts.some((a) => a.id === accountId && a.isActive && isCashAccount(a))) fields.accountId = "Pilih akun.";
   if (type === "transfer") {
-    if (!toAccountId || !data.accounts.some((a) => a.id === toAccountId && a.isActive)) fields.toAccountId = "Pilih akun tujuan.";
+    if (!toAccountId || !data.accounts.some((a) => a.id === toAccountId && a.isActive && isCashAccount(a))) fields.toAccountId = "Pilih akun tujuan.";
     else if (toAccountId === accountId) fields.toAccountId = "Akun tujuan harus berbeda dari akun asal.";
     if (!Number.isInteger(fee) || fee < 0) fields.fee = "Biaya transfer tidak valid.";
     else if (fee >= amount) fields.fee = "Biaya transfer harus lebih kecil dari jumlah.";
@@ -298,7 +275,7 @@ export async function saveAccount(input: { id?: string; name: string; type: stri
   if ("error" in auth) return fail(auth.error);
   const name = input.name.trim();
   if (!name) return fail("Isi nama akun.");
-  if (!["bank", "payment_gateway", "cash", "platform"].includes(input.type)) return fail("Jenis akun tidak valid.");
+  if (!(ACCOUNT_TYPES as readonly string[]).includes(input.type)) return fail("Jenis akun tidak valid.");
   const supabase = await createSupabaseServerClient();
   const row = { name, type: input.type, account_no_masked: input.accountNoMasked?.trim() || null, note: input.note?.trim() || null, is_active: input.isActive ?? true };
   if (input.id) {
@@ -391,9 +368,11 @@ export async function removeCategory(id: string, mergeIntoId?: string): Promise<
   const auth = await requireFinance("full");
   if ("error" in auth) return fail(auth.error);
   const supabase = await createSupabaseServerClient();
-  const { data: cat } = await supabase.from("finance_categories").select("name, kind, is_system").eq("id", id).maybeSingle();
+  const { data: cat } = await supabase.from("finance_categories").select("name, kind, is_system, system_key").eq("id", id).maybeSingle();
   if (!cat) return fail("Kategori tidak ditemukan.");
   if (cat.is_system) return fail("Kategori sistem terkunci.");
+  // Dipakai otomatis oleh Paket lapangan (biaya sewa per activity) — boleh dipilih manual, tapi tidak boleh hilang.
+  if (cat.system_key === "court_rent") return fail(`${cat.name} dipakai Paket lapangan — tidak bisa dihapus atau digabung.`);
   if (mergeIntoId) {
     const { data: target } = await supabase.from("finance_categories").select("name, kind, is_system").eq("id", mergeIntoId).maybeSingle();
     if (!target || target.kind !== cat.kind || target.is_system || mergeIntoId === id) return fail("Kategori tujuan tidak valid.");

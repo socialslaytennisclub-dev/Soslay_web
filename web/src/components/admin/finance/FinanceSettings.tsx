@@ -13,8 +13,8 @@ import type { AccountType, FinAccount, FinCategory, FinSettings } from "@/lib/fi
 import { deleteAccount, removeCategory, restoreCategory, saveAccount, saveCategory, saveFinanceSettings } from "@/server/admin/actions/finance";
 import styles from "./Finance.module.css";
 
-const TYPE_LABEL: Record<AccountType, string> = { bank: "Bank", payment_gateway: "Payment gateway", cash: "Kas", platform: "Platform (Kuyy)" };
-const TYPE_ICON: Record<AccountType, AdminIconName> = { bank: "bank", payment_gateway: "money", cash: "wallet", platform: "tennis-ball" };
+const TYPE_LABEL: Record<AccountType, string> = { bank: "Bank", payment_gateway: "Payment gateway", cash: "Kas", platform: "Platform (Kuyy)", prepaid: "Dibayar di muka" };
+const TYPE_ICON: Record<AccountType, AdminIconName> = { bank: "bank", payment_gateway: "money", cash: "wallet", platform: "tennis-ball", prepaid: "piggy-bank" };
 const GROUP_LABEL = { revenue: "Pendapatan", cogs: "HPP", opex: "Beban operasional", tax: "Pajak" } as const;
 
 type AccountForm = { id?: string; name: string; type: AccountType; accountNoMasked: string; note: string };

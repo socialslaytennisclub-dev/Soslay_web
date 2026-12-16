@@ -13,13 +13,14 @@ import { AdminButton } from "@/components/admin/ui/AdminUI";
 import { cx } from "@/lib/cx";
 import { dateLabel, dateTimeWib, monthLabel, pct, rp, rpShort } from "@/lib/finance/format";
 import { accountBalances, addMonths, asOfFor, deltaPct, firstDay, lastDay, posted, profitLoss, trend } from "@/lib/finance/reports";
+import { isCashAccount } from "@/lib/finance/types";
 import { toTxViews, txFormOptions } from "@/lib/finance/views";
 import { financePage, monthParam } from "@/server/admin/finance-page";
 import pageStyles from "../page.module.css";
 
 export const metadata: Metadata = { title: "Ringkasan" };
 
-const ACCOUNT_ICON: Record<string, AdminIconName> = { bank: "bank", payment_gateway: "money", cash: "wallet", platform: "tennis-ball" };
+const ACCOUNT_ICON: Record<string, AdminIconName> = { bank: "bank", payment_gateway: "money", cash: "wallet", platform: "tennis-ball", prepaid: "piggy-bank" };
 const SOURCE_COLORS = ["var(--color-indigo-600)", "var(--color-navy-900)", "var(--color-lime-500)", "var(--color-indigo-150, #c9cbff)", "var(--color-pink-400)"];
 
 /** Admin / 12a Keuangan — Ringkasan (kosong: 12s). */
@@ -32,7 +33,8 @@ export default async function FinanceSummaryPage({ searchParams }: PageProps<"/a
   const options = txFormOptions(data, role, userName);
   const asOf = asOfFor(data, month);
   const balances = accountBalances(data, asOf);
-  const cashAccounts = data.accounts.filter((a) => a.isActive || (balances.get(a.id) ?? 0) !== 0);
+  // "Sewa dibayar di muka" = aset (paket lapangan), bukan kas → tidak ikut kartu saldo kas & bank.
+  const cashAccounts = data.accounts.filter((a) => isCashAccount(a) && (a.isActive || (balances.get(a.id) ?? 0) !== 0));
   const cashTotal = cashAccounts.reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
   const isEmpty = data.transactions.length === 0;
 
