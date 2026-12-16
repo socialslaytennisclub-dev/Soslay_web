@@ -18,6 +18,8 @@ import { getAdminSession } from "@/server/admin/session";
  *  · Penarikan saldo Kuyy → masuk Rekening BCA. Tiket Kuyy sejak go-live sudah tercatat otomatis sebagai pemasukan
  *    di akun "Saldo Kuyy", jadi bagian yang ada di Saldo Kuyy dicatat sebagai TRANSFER (bukan pemasukan lagi, supaya
  *    omzet tidak dobel); sisanya (tiket sebelum go-live yang belum pernah tercatat) dicatat sebagai pemasukan Tiket.
+ *    Sejak 1 Des 2026 selalu transfer penuh: tiket bisa ditarik sebelum activity-nya jalan, jadi Saldo Kuyy boleh
+ *    minus sementara sampai activity selesai (pemasukan tiket tidak dobel).
  *  · Reimburse: owner membayar dulu pakai uang pribadi, lalu Pocket mentransfer ke rekening pribadi owner →
  *    PENGELUARAN dari Pocket dengan kategori sesuai barangnya (mis. Agoda → hotel), keterangan "dibayar <owner>".
  */
@@ -26,6 +28,8 @@ type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError && { isError }) });
 const rp = (v: number) => (v < 0 ? `−${formatRupiahPlain(-v)}` : formatRupiahPlain(v));
 const KEUANGAN_LINK = `Buka di admin: ${PUBLIC_SITE_URL}/admin/keuangan/transaksi`;
+/** Penarikan Kuyy sejak tanggal ini selalu dicatat sebagai transfer penuh (keputusan admin, 16 Des 2026). */
+const FULL_TRANSFER_FROM = "2026-12-01";
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 // ── Memuat data & akses ───────────────────────────────────────────────────────
@@ -230,7 +234,7 @@ const withdrawalInput = z.object({
     .enum(["auto", "transfer", "income"])
     .default("auto")
     .describe(
-      "auto (disarankan) = bagian yang ada di Saldo Kuyy dicatat sebagai transfer Saldo Kuyy → BCA (tiketnya sudah jadi pemasukan saat impor peserta), sisanya sebagai pemasukan Tiket activity. transfer / income = paksa salah satu (hanya bila admin minta)",
+      "auto (disarankan) = penarikan sejak 2026-12-01: seluruhnya transfer Saldo Kuyy → BCA (Saldo Kuyy boleh minus bila tiket activity yang belum selesai ikut ditarik). Sebelum itu: bagian yang ada di Saldo Kuyy = transfer, sisanya pemasukan Tiket activity. transfer / income = paksa salah satu (hanya bila admin minta)",
     ),
   note: z.string().max(400).optional().describe("Catatan tambahan, mis. \"email Kuyy + KlikBCA Bisnis 2 Des\""),
   allow_duplicate: allowDuplicate,
@@ -356,7 +360,7 @@ export const FINANCE_TOOLS = [
   {
     name: "record_kuyy_withdrawal",
     description:
-      "Catat penarikan saldo Kuyy ke Rekening BCA Social Slay (dari email penarikan Kuyy / notifikasi KlikBCA Bisnis). Mode auto: bagian yang ada di Saldo Kuyy dicatat sebagai TRANSFER Saldo Kuyy → BCA (tiketnya sudah tercatat sebagai pemasukan saat impor peserta, jadi tidak dobel), sisanya (tiket sebelum go-live) sebagai PEMASUKAN Tiket activity. Potongan Kuyy → pengeluaran Biaya platform Kuyy. Default dry_run true: tunjukkan pratinjau, simpan setelah admin setuju. Satu panggilan = satu penarikan.",
+      "Catat penarikan saldo Kuyy ke Rekening BCA Social Slay (dari email penarikan Kuyy / notifikasi KlikBCA Bisnis). Mode auto: penarikan sejak 2026-12-01 seluruhnya TRANSFER Saldo Kuyy → BCA (pemasukan tiket dicatat saat activity selesai; Saldo Kuyy boleh minus sementara bila tiket activity yang belum jalan ikut ditarik). Penarikan sebelum itu: bagian yang ada di Saldo Kuyy = transfer, sisanya (tiket sebelum go-live) PEMASUKAN Tiket activity. Potongan Kuyy → pengeluaran Biaya platform Kuyy. Default dry_run true: tunjukkan pratinjau, simpan setelah admin setuju. Satu panggilan = satu penarikan.",
     schema: withdrawalInput,
     run: async (args: z.infer<typeof withdrawalInput>): Promise<ToolResult> => {
       const data = await loadFinance();
@@ -371,11 +375,13 @@ export const FINANCE_TOOLS = [
 
       const gross = args.amount + args.fee; // jumlah yang keluar dari Kuyy
       const kuyyBalance = balanceOn(data, kuyy.id, args.date);
-      const transferPart = args.mode === "income" ? 0 : args.mode === "transfer" ? gross : Math.min(Math.max(kuyyBalance, 0), gross);
-      if (args.mode === "transfer" && gross > kuyyBalance) {
-        return text(`Saldo Kuyy di Keuangan pada ${args.date} hanya ${rp(kuyyBalance)} — kurang untuk transfer ${rp(gross)}. Pakai mode auto (sisanya jadi pemasukan Tiket activity) atau tanyakan admin.`, true);
-      }
+      // Sejak FULL_TRANSFER_FROM: selalu transfer penuh. Tiket bisa ditarik sebelum activity-nya jalan, padahal
+      // pemasukannya baru masuk Saldo Kuyy saat activity selesai → Saldo Kuyy boleh minus sementara (bukan pemasukan
+      // baru, supaya tidak dobel). Sebelum tanggal itu: sisa di luar Saldo Kuyy = tiket sebelum go-live → pemasukan.
+      const fullTransfer = args.mode === "transfer" || (args.mode === "auto" && args.date >= FULL_TRANSFER_FROM);
+      const transferPart = args.mode === "income" ? 0 : fullTransfer ? gross : Math.min(Math.max(kuyyBalance, 0), gross);
       const incomePart = gross - transferPart;
+      const negative = transferPart > kuyyBalance;
       const ref = args.reference ? ` · ref ${args.reference}` : "";
       const note = [args.reference && `Ref ${args.reference}`, args.note].filter(Boolean).join(" · ") || undefined;
       const drafts: TxDraft[] = [];
@@ -390,9 +396,14 @@ export const FINANCE_TOOLS = [
       if (args.fee > 0 && !feeOnTransfer) {
         drafts.push({ type: "expense", date: args.date, amount: args.fee, accountId: bank.id, categoryId: kuyyFee!.id, counterparty: "Kuyy", description: `Potongan penarikan saldo Kuyy${ref}`, note });
       }
+      const minus = negative
+        ? ` Saldo Kuyy di Keuangan pada ${args.date} ${rp(kuyyBalance)} → jadi ${rp(kuyyBalance - transferPart)}: ada tiket activity yang belum selesai ikut ditarik. Minus ini tertutup otomatis saat activity-nya selesai (tiket masuk Saldo Kuyy).`
+        : "";
       const why =
         args.mode !== "auto"
-          ? `Mode ${args.mode} (dipilih admin).`
+          ? `Mode ${args.mode} (dipilih admin).${minus}`
+          : fullTransfer
+            ? `Penarikan sejak ${FULL_TRANSFER_FROM} → seluruhnya transfer Saldo Kuyy → ${bank.name} (pemasukan tiket dicatat saat activity selesai).${minus}`
           : transferPart === gross
             ? "Seluruhnya ada di Saldo Kuyy (tiket sudah tercatat sebagai pemasukan) → dicatat sebagai transfer, bukan pemasukan baru."
             : transferPart === 0

@@ -39,6 +39,10 @@ otomatis sebagai pemasukan di akun *Saldo Kuyy*. Bagian penarikan yang ada di Sa
 go-live yang belum pernah tercatat — dicatat sebagai **pemasukan Tiket activity** di BCA. Potongan Kuyy →
 pengeluaran *Biaya platform Kuyy*.
 
+**Sejak 1 Des 2026** penarikan selalu dicatat sebagai **transfer penuh** Saldo Kuyy → BCA. Tiket bisa ditarik
+sebelum activity-nya berjalan, sedangkan pemasukan tiket baru masuk Saldo Kuyy saat activity selesai — jadi
+Saldo Kuyy boleh **minus sementara** dan tertutup sendiri saat activity-nya selesai (pemasukan tidak dobel).
+
 > Catat penarikan Kuyy dari email ini: 2 Des Rp8.672.500 dan 11 Des Rp4.817.500.
 
 **Reimburse** (`record_reimbursement`): pengeluaran dari Pocket, kategori sesuai barangnya, keterangan
