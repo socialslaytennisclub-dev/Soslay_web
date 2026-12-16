@@ -2,7 +2,7 @@ import "server-only";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabaseAdminClient, hasServiceRoleKey } from "@/lib/supabase/admin";
 import { DEFAULT_ROSTER, ROSTER_LOOK } from "@/lib/office/roster";
-import type { AgentStatus, OfficeAgent, OfficeAgentStatus, OfficeData, OfficeLogEntry, OfficeSession, RoomId } from "@/lib/office/types";
+import type { AgentStatus, OfficeAgent, OfficeAgentStatus, OfficeData, OfficeLogEntry, OfficeSession, OwnerMeeting, RoomId } from "@/lib/office/types";
 import { getDataset } from "./dataset";
 
 /**
@@ -27,7 +27,7 @@ function lastSlot(now: Date) {
 
 function demoStatuses(now: Date): { statuses: OfficeAgentStatus[]; log: OfficeLogEntry[]; updatedAt: string } {
   const at = lastSlot(now).toISOString();
-  const base = { overtime: false, overtimeSince: null, meeting: null, updatedAt: at, source: "demo" as const };
+  const base = { overtime: false, overtimeSince: null, meeting: null, ownerChatAt: null, updatedAt: at, source: "demo" as const };
   const zero = { working: 0, waiting: 0, review: 0, blocked: 0 };
   const statuses: OfficeAgentStatus[] = [
     { ...base, agentId: "angga", status: "working", bubble: "Cek laporan minggu ini", counts: zero, summary: [] },
@@ -84,20 +84,30 @@ type StatusRow = {
   overtime: boolean;
   overtime_since: string | null;
   meeting: { with?: string; reason?: string } | null;
+  owner_chat_at: string | null;
   updated_at: string;
   source: string;
 };
 
-async function loadLive(): Promise<{ agents: OfficeAgent[]; statuses: OfficeAgentStatus[]; log: OfficeLogEntry[]; updatedAt: string | null; mainChannelUrl: string | null } | null> {
+type LiveData = {
+  agents: OfficeAgent[];
+  statuses: OfficeAgentStatus[];
+  log: OfficeLogEntry[];
+  updatedAt: string | null;
+  mainChannelUrl: string | null;
+  ownerMeeting: OwnerMeeting | null;
+};
+
+async function loadLive(): Promise<LiveData | null> {
   if (!isSupabaseConfigured || !hasServiceRoleKey()) return null;
   const db = createSupabaseAdminClient();
   if (!db) return null;
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const [agentsRes, statusRes, logRes, settingRes] = await Promise.all([
     db.from("office_agents").select("id,name,role,role_short,room,channels,channel_url,active,is_owner").order("sort"),
-    db.from("office_status").select("agent_id,status,bubble,counts,summary,overtime,overtime_since,meeting,updated_at,source"),
+    db.from("office_status").select("agent_id,status,bubble,counts,summary,overtime,overtime_since,meeting,owner_chat_at,updated_at,source"),
     db.from("office_status_log").select("agent_id,at,status,bubble").gte("at", since).order("at", { ascending: false }).limit(200),
-    db.from("office_settings").select("main_channel_url").maybeSingle(),
+    db.from("office_settings").select("main_channel_url,owner_meeting").maybeSingle(),
   ]);
   // Tabel belum dipasang (migrasi belum dijalankan) → pakai data bawaan.
   if (agentsRes.error || !agentsRes.data?.length) return null;
@@ -128,6 +138,7 @@ async function loadLive(): Promise<{ agents: OfficeAgent[]; statuses: OfficeAgen
     overtime: r.overtime,
     overtimeSince: r.overtime_since,
     meeting: r.meeting?.with ? { with: r.meeting.with, reason: r.meeting.reason ?? "" } : null,
+    ownerChatAt: r.owner_chat_at ?? null,
     updatedAt: r.updated_at,
     source: r.source === "claude-code" ? "claude-code" : "duet",
   }));
@@ -138,7 +149,10 @@ async function loadLive(): Promise<{ agents: OfficeAgent[]; statuses: OfficeAgen
     bubble: r.bubble,
   }));
   const updatedAt = statuses.reduce<string | null>((max, s) => (!max || s.updatedAt > max ? s.updatedAt : max), null);
-  return { agents, statuses, log, updatedAt, mainChannelUrl: (settingRes.data as { main_channel_url: string | null } | null)?.main_channel_url ?? null };
+  const setting = settingRes.data as { main_channel_url: string | null; owner_meeting: { participants?: string[]; topic?: string | null; updated_at?: string } | null } | null;
+  const m = setting?.owner_meeting;
+  const ownerMeeting = m?.participants?.length && m.updated_at ? { participants: m.participants, topic: m.topic ?? null, updatedAt: m.updated_at } : null;
+  return { agents, statuses, log, updatedAt, mainChannelUrl: setting?.main_channel_url ?? null, ownerMeeting };
 }
 
 async function loadSessions(): Promise<{ live: OfficeSession | null; upcoming: OfficeSession[] }> {
@@ -178,6 +192,7 @@ export async function getOfficeData(): Promise<OfficeData> {
     liveSession: sessions.live,
     sessions: sessions.upcoming,
     mainChannelUrl: live?.mainChannelUrl ?? null,
+    ownerMeeting: live?.ownerMeeting ?? null,
     demo,
     generatedAt: now.toISOString(),
   };

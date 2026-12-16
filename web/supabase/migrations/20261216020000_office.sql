@@ -24,6 +24,8 @@ create table office_status (
   overtime boolean not null default false,
   overtime_since timestamptz,
   meeting jsonb,
+  -- Terakhir dilaporkan "lagi ngobrol sama owner" (null = tidak); kadaluarsa 15 menit di tampilan.
+  owner_chat_at timestamptz,
   updated_at timestamptz not null default now(),
   source text not null default 'duet' check (source in ('duet', 'claude-code'))
 );
@@ -40,7 +42,10 @@ create index office_status_log_agent_at on office_status_log (agent_id, at desc)
 -- Satu baris pengaturan (link channel utama Claude Duet untuk brief town hall).
 create table office_settings (
   id boolean primary key default true check (id),
-  main_channel_url text check (main_channel_url is null or main_channel_url ~ '^https://')
+  main_channel_url text check (main_channel_url is null or main_channel_url ~ '^https://'),
+  -- Meeting owner dengan beberapa karakter: {participants: [...], topic, updated_at}; null = tidak ada.
+  -- Kadaluarsa 30 menit di tampilan bila tidak diperbarui.
+  owner_meeting jsonb
 );
 insert into office_settings (id) values (true);
 

@@ -97,7 +97,8 @@ export function daylight(minutes: number) {
   return 1 - ramp(minutes, 17.5 * 60, 18.5 * 60);
 }
 
-export function presentAgents(agents: OfficeAgent[], statuses: Map<string, OfficeAgentStatus>, minutes: number) {
+/** Yang ada di kantor. `chatting` = lagi ngobrol sama owner: selalu ada (datang dulu bila belum). */
+export function presentAgents(agents: OfficeAgent[], statuses: Map<string, OfficeAgentStatus>, minutes: number, chatting: Set<string> = new Set()) {
   const active = agents.filter((a) => a.active);
-  return new Set(active.filter((a, i) => isPresent(arrivalFor(a, i), i, minutes, statuses.get(a.id))).map((a) => a.id));
+  return new Set(active.filter((a, i) => chatting.has(a.id) || isPresent(arrivalFor(a, i), i, minutes, statuses.get(a.id))).map((a) => a.id));
 }

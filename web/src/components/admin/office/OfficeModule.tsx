@@ -15,6 +15,7 @@ import {
   Hourglass,
   LandPlot,
   MapPin,
+  MessageCircle,
   Moon,
   Package,
   Presentation,
@@ -25,9 +26,9 @@ import {
 import dynamic from "next/dynamic";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "@/lib/cx";
-import { STATUS_LABEL, type AgentStatus, type OfficeAgent, type OfficeAgentStatus, type OfficeData, type OfficeSession, type RoomId } from "@/lib/office/types";
+import { STATUS_LABEL, SMALL_MEETING_MAX, ownerChatActive, ownerMeetingActive, type AgentStatus, type OfficeAgent, type OfficeAgentStatus, type OfficeData, type OfficeSession, type RoomId } from "@/lib/office/types";
 import type { Pose } from "./Chibi";
-import { DESKS, ROOMS, ROOM_ORDER, TOWNHALL_STAGE, rectCenter, type Place } from "./layout";
+import { DESKS, MEETING_CENTER, ROOMS, ROOM_ORDER, TOWNHALL_STAGE, rectCenter, type Place } from "./layout";
 import { daylight, overtimeReasons, presentAgents, receptionistPresent, scheduledArrival, wibClock, wibMinutes, type OvertimeReason } from "./schedule";
 import { createStore } from "./store";
 import type { SceneProps } from "./OfficeScene";
@@ -86,7 +87,13 @@ function useClock(sim: Sim, everyMs: number) {
   return now;
 }
 
-export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }) {
+/** Mode demo: ?ngobrol=ara,sarah dan/atau ?meeting=ara,sarah (&demo_detik=N) — mulai 2 detik setelah halaman siap. */
+export type DemoScenes = { chat: string[]; meeting: string[]; topic: string | null; seconds: number };
+
+/** Meeting dengan owner yang sedang berjalan: peserta (tanpa owner), topik, dan ruangannya. */
+type ActiveMeeting = { ids: string[]; topic: string | null; big: boolean; ownerId: string | null };
+
+export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData; sim: Sim; demoScenes?: DemoScenes }) {
   const [data, setData] = useState(initial);
   const now = useClock(sim, 2000);
   const ready = now > 0;
@@ -97,6 +104,7 @@ export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }
   const [meeting, setMeeting] = useState<{ a: string; b: string; reason: string } | null>(null);
   const [store] = useState(createStore);
   const played = useRef(new Set<string>());
+  const [demoOn, setDemoOn] = useState(false);
 
   // Data berkala (status hanya berubah tiap 3 jam; sesi tenis dibaca langsung dari activity).
   useEffect(() => {
@@ -110,9 +118,49 @@ export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }
   const statuses = useMemo(() => new Map(data.statuses.map((s) => [s.agentId, s])), [data.statuses]);
   const agentById = useMemo(() => new Map(data.agents.map((a) => [a.id, a])), [data.agents]);
   const minutes = ready ? wibMinutes(now) : 12 * 60;
+
+  // Adegan demo (hanya di mode demo): ngobrol / meeting dengan owner selama demoScenes.seconds detik.
+  const demoActive = Boolean(data.demo && demoScenes && (demoScenes.chat.length || demoScenes.meeting.length));
+  useEffect(() => {
+    if (!ready || !demoActive || !demoScenes) return;
+    const on = setTimeout(() => setDemoOn(true), 2000);
+    const off = setTimeout(() => setDemoOn(false), 2000 + demoScenes.seconds * 1000);
+    return () => {
+      clearTimeout(on);
+      clearTimeout(off);
+    };
+  }, [ready, demoActive, demoScenes]);
+
+  // Diperiksa per 15 detik: lagi ngobrol sama owner / meeting dengan owner (kadaluarsa bila lama tidak diperbarui).
+  const tick = ready ? Math.floor(now / 15_000) * 15_000 : 0;
+  const chatting = useMemo(() => {
+    const ids = new Set<string>();
+    for (const a of data.agents) {
+      if (!a.active || a.owner) continue;
+      if ((tick && ownerChatActive(statuses.get(a.id), tick)) || (demoOn && demoScenes?.chat.includes(a.id))) ids.add(a.id);
+    }
+    return ids;
+  }, [data.agents, statuses, tick, demoOn, demoScenes]);
+  const ownerMeet = useMemo<ActiveMeeting | null>(() => {
+    const fromData = tick && ownerMeetingActive(data.ownerMeeting, tick) ? data.ownerMeeting : null;
+    const raw = demoOn && demoScenes?.meeting.length ? { participants: demoScenes.meeting, topic: demoScenes.topic } : fromData;
+    if (!raw) return null;
+    const ids = [...new Set(raw.participants)].filter((id) => data.agents.some((a) => a.id === id && a.active && !a.owner));
+    if (!ids.length) return null;
+    return { ids, topic: raw.topic ?? null, big: ids.length > SMALL_MEETING_MAX, ownerId: data.agents.find((a) => a.owner && a.active)?.id ?? null };
+  }, [data.agents, data.ownerMeeting, tick, demoOn, demoScenes]);
+  // Yang ngobrol / ikut meeting selalu ada di kantor (datang dulu bila belum).
+  const forced = useMemo(() => {
+    const s = new Set(chatting);
+    if (ownerMeet) {
+      ownerMeet.ids.forEach((id) => s.add(id));
+      if (ownerMeet.ownerId) s.add(ownerMeet.ownerId);
+    }
+    return s;
+  }, [chatting, ownerMeet]);
   // Kunci per 15 detik jam halaman → jadwal dihitung ulang tanpa merender scene tiap detik.
   const minuteKey = Math.floor(minutes * 4);
-  const present = useMemo(() => (ready ? presentAgents(data.agents, statuses, minuteKey / 4) : new Set<string>()), [ready, data.agents, statuses, minuteKey]);
+  const present = useMemo(() => (ready ? presentAgents(data.agents, statuses, minuteKey / 4, forced) : new Set<string>()), [ready, data.agents, statuses, minuteKey, forced]);
   const overtimeWhy = useMemo(() => (ready ? overtimeReasons(data.agents, statuses, minuteKey / 4) : new Map<string, OvertimeReason>()), [ready, data.agents, statuses, minuteKey]);
   const receptionist = ready && receptionistPresent(data.agents, minuteKey / 4);
   const dl = daylight(minuteKey / 4);
@@ -120,7 +168,7 @@ export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }
 
   // Adegan meeting: diputar sekali per update status yang membawa "kunjungan" ke pegawai lain.
   useEffect(() => {
-    if (!ready || meeting) return;
+    if (!ready || meeting || ownerMeet) return;
     for (const s of data.statuses) {
       const key = `${s.agentId}|${s.updatedAt}`;
       if (!s.meeting || played.current.has(key)) continue;
@@ -133,7 +181,7 @@ export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }
       }, 1500);
       return () => clearTimeout(t);
     }
-  }, [ready, data.statuses, present, meeting]);
+  }, [ready, data.statuses, present, meeting, ownerMeet]);
   useEffect(() => {
     if (!meeting) return;
     const t = setTimeout(() => setMeeting(null), MEETING_MS + 12_000);
@@ -160,15 +208,26 @@ export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }
   const places = useMemo(() => {
     const map = new Map<string, Place>();
     let hall = 0;
+    let guest = 0;
+    // Meeting dengan owner: owner di kursi 0, peserta di kursi berikutnya (ruang kecil atau town hall).
+    const meetSeat = (id: string) => {
+      if (!ownerMeet) return -1;
+      if (id === ownerMeet.ownerId) return 0;
+      const i = ownerMeet.ids.indexOf(id);
+      return i < 0 ? -1 : i + 1;
+    };
     for (const a of data.agents.filter((x) => x.active)) {
       const desk = DESKS.find((d) => d.id === a.id);
+      const ms = meetSeat(a.id);
       if (!present.has(a.id) || !desk) map.set(a.id, { kind: "out" });
       else if (gathered) map.set(a.id, { kind: "townhall", seat: hall++ });
-      else if (meeting && (meeting.a === a.id || meeting.b === a.id)) map.set(a.id, { kind: "meeting", seat: meeting.a === a.id ? 0 : 2 });
+      else if (ownerMeet && ms >= 0) map.set(a.id, ownerMeet.big ? { kind: "townhall", seat: ms } : { kind: "meeting", seat: ms });
+      else if (chatting.has(a.id)) map.set(a.id, { kind: "ownerchat", seat: guest++ });
+      else if (!ownerMeet && meeting && !chatting.has(meeting.a) && !chatting.has(meeting.b) && (meeting.a === a.id || meeting.b === a.id)) map.set(a.id, { kind: "meeting", seat: meeting.a === a.id ? 0 : 2 });
       else map.set(a.id, { kind: "desk", desk });
     }
     return map;
-  }, [data.agents, present, gathered, meeting]);
+  }, [data.agents, present, gathered, meeting, ownerMeet, chatting]);
 
   const poses = useMemo(() => {
     const map = new Map<string, Pose>();
@@ -181,7 +240,7 @@ export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }
   }, [data.agents, places, statuses]);
 
   const roomOfPlace = (p: Place | undefined): RoomId | null =>
-    !p || p.kind === "out" ? null : p.kind === "desk" ? p.desk.room : p.kind === "townhall" ? "townhall" : "meeting";
+    !p || p.kind === "out" ? null : p.kind === "desk" ? p.desk.room : p.kind === "townhall" ? "townhall" : p.kind === "ownerchat" ? "owner" : "meeting";
 
   const litRooms = useMemo(() => {
     const set = new Set<RoomId>();
@@ -317,7 +376,12 @@ export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }
                     </button>
                   </div>
                   <div ref={store.register(`bubble-${a.id}`, { kind: "agent", id: a.id, dy: 0.35 })} className={styles.anchor}>
-                    {inMeeting ? (
+                    {/* Meeting dengan owner: cukup satu kartu di ruangannya (label per kepala bertumpuk). */}
+                    {ownerMeet && (ownerMeet.ids.includes(a.id) || a.id === ownerMeet.ownerId) && (inMeeting || place?.kind === "townhall") ? null : place?.kind === "ownerchat" ? (
+                      <span className={styles.chip} data-tone="meeting">
+                        <MessageCircle size={11} aria-hidden /> Ngobrol sama owner
+                      </span>
+                    ) : inMeeting ? (
                       <span className={styles.chip} data-tone="meeting">
                         Lagi meeting
                       </span>
@@ -353,7 +417,24 @@ export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }
               </button>
             </div>
 
-            {focus === "townhall" && !gathered && (
+            {ownerMeet && (
+              <div
+                ref={store.register(
+                  "owner-meeting",
+                  ownerMeet.big
+                    ? { kind: "point", x: TOWNHALL_STAGE[0], y: 3.2, z: TOWNHALL_STAGE[1] + 1, room: "townhall" }
+                    : { kind: "point", x: MEETING_CENTER[0], y: 3.4, z: MEETING_CENTER[1], room: "meeting" },
+                )}
+                className={styles.anchor}
+              >
+                <button type="button" className={styles.meetingCard} onClick={() => onRoom(ownerMeet.big ? "townhall" : "meeting")}>
+                  <Users size={14} aria-hidden /> Meeting dengan owner
+                  {ownerMeet.topic && <small>{ownerMeet.topic}</small>}
+                </button>
+              </div>
+            )}
+
+            {focus === "townhall" && !gathered && !ownerMeet && (
               <div ref={store.register("gather", { kind: "point", x: TOWNHALL_STAGE[0], y: 3.9, z: TOWNHALL_STAGE[1] + 1, room: "townhall" })} className={styles.anchor}>
                 <button type="button" className={styles.gatherButton} onClick={() => setGathered(true)} disabled={present.size === 0}>
                   <Presentation size={16} aria-hidden /> {present.size ? "Kumpul di town hall" : "Kantor sedang kosong"}
@@ -394,6 +475,8 @@ export function OfficeModule({ initial, sim }: { initial: OfficeData; sim: Sim }
           overtimeWhy={overtimeWhy}
           minutes={minutes}
           onSelect={setSelected}
+          chatting={chatting}
+          ownerMeet={ownerMeet}
         />
       </aside>
     </div>
@@ -485,6 +568,8 @@ type InspectorProps = {
   overtimeWhy: Map<string, OvertimeReason>;
   minutes: number;
   onSelect: (id: string) => void;
+  chatting: Set<string>;
+  ownerMeet: ActiveMeeting | null;
 };
 
 function locationText(agent: OfficeAgent, place: Place | undefined, minutes: number) {
@@ -492,10 +577,39 @@ function locationText(agent: OfficeAgent, place: Place | undefined, minutes: num
   if (!place || place.kind === "out") return minutes < 12 * 60 ? "Belum datang" : "Sudah pulang";
   if (place.kind === "meeting") return "Pojok meeting kecil";
   if (place.kind === "townhall") return "Town hall";
+  if (place.kind === "ownerchat") return "Ruang owner · di meja owner";
   return ROOMS[place.desk.room].label;
 }
 
-function Inspector({ data, selected, focus, statuses, agentById, places, live, present, night, overtimeWhy, minutes, onSelect }: InspectorProps) {
+type Activity = "chat" | "meeting";
+const ACTIVITY_LABEL: Record<Activity, string> = { chat: "Ngobrol sama owner", meeting: "Meeting dengan owner" };
+
+function activityLabels(chatting: Set<string>, ownerMeet: ActiveMeeting | null) {
+  const m = new Map<string, Activity>();
+  chatting.forEach((id) => m.set(id, "chat"));
+  ownerMeet?.ids.forEach((id) => m.set(id, "meeting"));
+  if (ownerMeet?.ownerId) m.set(ownerMeet.ownerId, "meeting");
+  return m;
+}
+
+/** Kotak "Meeting dengan owner": peserta, topik, ruangan. */
+function MeetingNote({ meet, agentById }: { meet: ActiveMeeting; agentById: Map<string, OfficeAgent> }) {
+  const names = meet.ids.map((id) => agentById.get(id)?.name ?? id);
+  return (
+    <div className={styles.activityNote}>
+      <p>
+        <Users size={14} aria-hidden /> <strong>Meeting dengan owner</strong>
+      </p>
+      {meet.topic && <p>{meet.topic}</p>}
+      <p>
+        Peserta: owner, {names.join(", ")} · {meet.big ? `town hall (lebih dari ${SMALL_MEETING_MAX} karakter)` : "ruang meeting kecil"}
+      </p>
+    </div>
+  );
+}
+
+function Inspector({ data, selected, focus, statuses, agentById, places, live, present, night, overtimeWhy, minutes, onSelect, chatting, ownerMeet }: InspectorProps) {
+  const activity = activityLabels(chatting, ownerMeet);
   if (selected === "resepsionis") {
     return (
       <div className={styles.card}>
@@ -523,6 +637,18 @@ function Inspector({ data, selected, focus, statuses, agentById, places, live, p
           <p className={styles.statusPill} data-tone="inactive">
             Belum aktif — belum punya channel
           </p>
+        )}
+        {activity.get(agent.id) === "meeting" && ownerMeet && <MeetingNote meet={ownerMeet} agentById={agentById} />}
+        {activity.get(agent.id) === "chat" && (
+          <div className={styles.activityNote}>
+            <p>
+              <MessageCircle size={14} aria-hidden /> <strong>Ngobrol sama owner</strong>
+            </p>
+            <p>
+              Owner sedang mengobrol dengan {agent.name} di channel {agent.channels[0] ? `#${agent.channels[0]}` : "-nya"}
+              {s?.ownerChatAt ? ` · diperbarui ${fmtTime(s.ownerChatAt)} WIB` : ""}. Kembali ke meja setelah obrolan selesai.
+            </p>
+          </div>
         )}
         {overtimeWhy.get(agent.id) === "waiting" && s && (
           <div className={styles.overtimeNote}>
@@ -598,7 +724,7 @@ function Inspector({ data, selected, focus, statuses, agentById, places, live, p
 
   const roomNow = (a: OfficeAgent) => {
     const p = places.get(a.id);
-    return p?.kind === "townhall" ? "townhall" : p?.kind === "meeting" ? "meeting" : null;
+    return p?.kind === "townhall" ? "townhall" : p?.kind === "meeting" ? "meeting" : p?.kind === "ownerchat" ? "owner" : null;
   };
   // Ruangan difokus: pemilik meja di ruangan itu + yang sedang berada di sana (town hall / meeting).
   const list = data.agents.filter((a) => (focus ? a.room === focus || roomNow(a) === focus : a.active));
@@ -608,10 +734,11 @@ function Inspector({ data, selected, focus, statuses, agentById, places, live, p
         <h2 className={styles.profileName}>{ROOMS[focus].label}</h2>
         {ROOMS[focus].soon && <p className={styles.muted}>Segera — tim ruangan ini menyusul di tahap berikutnya.</p>}
         {focus === "townhall" && <p className={styles.muted}>Klik “Kumpul di town hall” di atas panggung untuk mengumpulkan semua tim dan menulis brief.</p>}
-        {focus === "meeting" && <p className={styles.muted}>Pegawai dari tim berbeda duduk di sini saat berkoordinasi, lalu kembali ke mejanya.</p>}
+        {ownerMeet && focus === (ownerMeet.big ? "townhall" : "meeting") && <MeetingNote meet={ownerMeet} agentById={agentById} />}
+        {focus === "meeting" && <p className={styles.muted}>Pegawai dari tim berbeda duduk di sini saat berkoordinasi, lalu kembali ke mejanya. Muat owner + {SMALL_MEETING_MAX} karakter.</p>}
         {focus === "lobi" && <p className={styles.muted}>Pegawai datang satu per satu sebelum 09.00 WIB dan pulang mulai 18.00 WIB lewat lobi.</p>}
         <RoomSummary agents={list} statuses={statuses} present={present} />
-        <AgentList agents={list} statuses={statuses} present={present} minutes={minutes} onSelect={onSelect} />
+        <AgentList agents={list} statuses={statuses} present={present} minutes={minutes} onSelect={onSelect} activity={activity} />
       </div>
     );
   }
@@ -653,9 +780,10 @@ function Inspector({ data, selected, focus, statuses, agentById, places, live, p
         </div>
       </dl>
       <section className={styles.section}>
+        {ownerMeet && <MeetingNote meet={ownerMeet} agentById={agentById} />}
         <h3>Tim hari ini</h3>
         <RoomSummary agents={list.filter((a) => !a.owner)} statuses={statuses} present={present} />
-        <AgentList agents={list.filter((a) => !a.owner)} statuses={statuses} present={present} minutes={minutes} onSelect={onSelect} />
+        <AgentList agents={list.filter((a) => !a.owner)} statuses={statuses} present={present} minutes={minutes} onSelect={onSelect} activity={activity} />
       </section>
     </div>
   );
@@ -830,7 +958,21 @@ function RoomSummary({ agents, statuses, present }: { agents: OfficeAgent[]; sta
   );
 }
 
-function AgentList({ agents, statuses, present, minutes, onSelect }: { agents: OfficeAgent[]; statuses: Map<string, OfficeAgentStatus>; present: Set<string>; minutes: number; onSelect: (id: string) => void }) {
+function AgentList({
+  agents,
+  statuses,
+  present,
+  minutes,
+  onSelect,
+  activity,
+}: {
+  agents: OfficeAgent[];
+  statuses: Map<string, OfficeAgentStatus>;
+  present: Set<string>;
+  minutes: number;
+  onSelect: (id: string) => void;
+  activity?: Map<string, Activity>;
+}) {
   if (!agents.length) return <p className={styles.muted}>Belum ada pegawai di ruangan ini.</p>;
   const rank = (a: OfficeAgent) => (!a.active ? 9 : !present.has(a.id) ? 8 : ["waiting", "review", "blocked", "working", "idle"].indexOf(statuses.get(a.id)?.status ?? "idle"));
   const sorted = [...agents].sort((x, y) => rank(x) - rank(y));
@@ -854,6 +996,11 @@ function AgentList({ agents, statuses, present, minutes, onSelect }: { agents: O
                     {!a.active ? STATUS_LABEL.inactive : !here ? (minutes < 12 * 60 ? "Belum datang" : STATUS_LABEL.away) : STATUS_LABEL[s?.status ?? "idle"]}
                   </span>
                 </span>
+                {activity?.get(a.id) && (
+                  <span className={styles.activityTag}>
+                    {activity.get(a.id) === "chat" ? <MessageCircle size={11} aria-hidden /> : <Users size={11} aria-hidden />} {ACTIVITY_LABEL[activity.get(a.id)!]}
+                  </span>
+                )}
                 {a.active && s && <span className={styles.agentTask}>{taskText(s.bubble, s.status)}</span>}
                 {a.active && s && (
                   <small>

@@ -84,7 +84,22 @@ function roomToHub(room: RoomId, seat: Vec2): Vec2[] {
   }
 }
 
-export type Place = { kind: "out" } | { kind: "desk"; desk: Desk } | { kind: "townhall"; seat: number } | { kind: "meeting"; seat: number };
+export type Place =
+  | { kind: "out" }
+  | { kind: "desk"; desk: Desk }
+  | { kind: "townhall"; seat: number }
+  | { kind: "meeting"; seat: number }
+  | { kind: "ownerchat"; seat: number };
+
+/** Kursi tamu di seberang meja owner (menghadap owner) untuk karakter yang lagi ngobrol sama owner. */
+export const OWNER_GUEST_CHAIRS: Vec2[] = [
+  [7.2, 10.4],
+  [8.5, 10.4],
+  [5.9, 10.4],
+];
+const ownerGuestSeat = (i: number): Vec2 => OWNER_GUEST_CHAIRS[Math.min(i, OWNER_GUEST_CHAIRS.length - 1)];
+/** Lorong di belakang kursi tamu (antara meja owner dan dinding depan). */
+const OWNER_AISLE_Z = 11.3;
 
 export function placeSeat(p: Place): Vec2 {
   switch (p.kind) {
@@ -96,12 +111,14 @@ export function placeSeat(p: Place): Vec2 {
       return townhallSeat(p.seat);
     case "meeting":
       return meetingSeat(p.seat);
+    case "ownerchat":
+      return ownerGuestSeat(p.seat);
   }
 }
 
 /** Arah hadap saat duduk (radian, 0 = menghadap +z). */
 export function placeFacing(p: Place): number {
-  if (p.kind === "townhall") return Math.PI; // menghadap panggung (−z)
+  if (p.kind === "townhall" || p.kind === "ownerchat") return Math.PI; // menghadap panggung / owner (−z)
   if (p.kind === "meeting") {
     const [x, z] = meetingSeat(p.seat);
     return Math.atan2(MEETING_CENTER[0] - x, MEETING_CENTER[1] - z);
@@ -146,11 +163,29 @@ function toHub(p: Place): Vec2[] {
     }
     case "meeting":
       return [meetingSeat(p.seat), [MEETING_CENTER[0] - 2.4, MEETING_CENTER[1] + 1.8], HUB];
+    case "ownerchat": {
+      const s = ownerGuestSeat(p.seat);
+      return [s, [s[0], OWNER_AISLE_Z], [4.6, OWNER_AISLE_Z], [4.2, 6.6], [2, 6.6], HUB];
+    }
   }
+}
+
+/** Jalan pintas di dalam ruang owner: meja Sarah ↔ kursi tamu, tanpa keluar ruangan. */
+function ownerRoomRoute(from: Place, to: Place): Vec2[] | null {
+  const desk = from.kind === "desk" ? from : to.kind === "desk" ? to : null;
+  const chat = from.kind === "ownerchat" ? from : to.kind === "ownerchat" ? to : null;
+  if (!desk || !chat || desk.desk.room !== "owner" || desk.desk.big) return null;
+  const seat = deskSeat(desk.desk);
+  const guest = ownerGuestSeat(chat.seat);
+  const gap = 9.7; // celah antara meja owner dan meja PA
+  const path: Vec2[] = [seat, [gap, seat[1]], [gap, OWNER_AISLE_Z], [guest[0], OWNER_AISLE_Z], guest];
+  return from.kind === "desk" ? path : path.reverse();
 }
 
 /** Jalur dari satu tempat ke tempat lain (lewat HUB). Titik pertama = posisi awal. */
 export function route(from: Place, to: Place): Vec2[] {
+  const local = ownerRoomRoute(from, to);
+  if (local) return local;
   const a = toHub(from);
   const b = toHub(to).reverse();
   return [...a, ...b.slice(1)];

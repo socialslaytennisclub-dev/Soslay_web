@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import * as THREE from "three";
 import type { AgentLook, OfficeAgent, RoomId } from "@/lib/office/types";
 import { GEO } from "./geometry";
-import { DESKS, MEETING_CENTER, MEETING_CHAIRS, ROOMS, TOWNHALL_CHAIRS, deskSeat, type Desk, type Rect } from "./layout";
+import { DESKS, MEETING_CENTER, MEETING_CHAIRS, OWNER_GUEST_CHAIRS, ROOMS, TOWNHALL_CHAIRS, deskSeat, type Desk, type Rect } from "./layout";
 import { ScopeContext, useMat } from "./materials";
 
 type V3 = [number, number, number];
@@ -488,6 +488,9 @@ export function Building({ agents, onRoom, courtLights }: BuildingProps) {
         <LowWall seg={[14, 2, 14, 14]} />
         <LowWall seg={[3, 14, 14, 14]} />
         <Desks room="owner" agents={agents} />
+        {OWNER_GUEST_CHAIRS.map((p) => (
+          <Chair key={`guest-${p[0]}`} p={p} facing={Math.PI} c="#c9b8a6" />
+        ))}
         <Shelf p={[6.4, 2.5]} w={2.6} h={2.2} />
         <Shelf p={[9.2, 2.5]} w={1.6} h={2.2} />
         <Plant p={[4, 2.9]} s={1.1} />

@@ -1207,3 +1207,73 @@
   flex: none;
   margin-top: 2px;
 }
+
+/* ── Ngobrol / meeting dengan owner ── */
+.activityNote {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #d9d0fb;
+  border-radius: 12px;
+  background: #f5f2ff;
+  color: #3f2d8f;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.activityNote p {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+}
+
+.activityNote svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.activityTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  margin: 2px 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #efeaff;
+  color: #5a3fc4;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.meetingCard {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: #6a4bd1;
+  box-shadow: 0 2px 8px rgb(60 30 140 / 0.3);
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.meetingCard svg {
+  display: none;
+}
+
+.meetingCard small {
+  max-width: 220px;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.85;
+  text-overflow: ellipsis;
+}

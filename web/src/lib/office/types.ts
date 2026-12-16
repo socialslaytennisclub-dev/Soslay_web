@@ -67,9 +67,30 @@ export type OfficeAgentStatus = {
   overtime: boolean;
   overtimeSince: string | null;
   meeting: OfficeMeeting | null;
+  /**
+   * Terakhir kali agent melapor "lagi ngobrol sama owner" (null = tidak). Dianggap selesai bila
+   * lebih lama dari OWNER_CHAT_TTL_MIN menit tidak diperbarui.
+   */
+  ownerChatAt: string | null;
   updatedAt: string;
   source: "duet" | "claude-code" | "demo";
 };
+
+export type OwnerMeeting = { participants: string[]; topic: string | null; updatedAt: string };
+
+/** Meeting dengan owner dianggap selesai bila tidak diperbarui selama ini (menit). */
+export const OWNER_MEETING_TTL_MIN = 30;
+/** Ruang meeting kecil: 4 kursi, satu untuk owner → maks. 3 karakter. Lebih dari itu pindah ke town hall. */
+export const SMALL_MEETING_MAX = 3;
+
+export const ownerMeetingActive = (m: OwnerMeeting | null | undefined, nowMs: number) =>
+  Boolean(m && m.participants.length) && nowMs - Date.parse(m!.updatedAt) < OWNER_MEETING_TTL_MIN * 60_000 && nowMs >= Date.parse(m!.updatedAt) - 60_000;
+
+/** Obrolan dengan owner dianggap selesai bila tidak diperbarui selama ini (menit). */
+export const OWNER_CHAT_TTL_MIN = 15;
+
+export const ownerChatActive = (s: OfficeAgentStatus | undefined, nowMs: number) =>
+  Boolean(s?.ownerChatAt) && nowMs - Date.parse(s!.ownerChatAt!) < OWNER_CHAT_TTL_MIN * 60_000 && nowMs >= Date.parse(s!.ownerChatAt!) - 60_000;
 
 export type OfficeLogEntry = { agentId: string; at: string; status: AgentStatus; bubble: string };
 
@@ -94,6 +115,8 @@ export type OfficeData = {
   sessions: OfficeSession[];
   /** Link channel utama Claude Duet (untuk brief town hall). */
   mainChannelUrl: string | null;
+  /** Meeting owner dengan beberapa karakter (dilaporkan dari channel Everything), null bila tidak ada. */
+  ownerMeeting: OwnerMeeting | null;
   demo: boolean;
   generatedAt: string;
 };

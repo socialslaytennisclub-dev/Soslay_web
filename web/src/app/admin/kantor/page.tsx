@@ -18,20 +18,36 @@ function simStart(jam: unknown): number | null {
 /**
  * Modul Kantor: pegawai AI Slay Club sebagai karakter chibi 3D di kantor isometrik.
  * ?jam=HH:MM (WIB) & ?cepat=N → jam simulasi untuk mengetes adegan datang/pulang, lembur & malam.
+ * Mode demo: ?ngobrol=ara,sarah (ngobrol sama owner) dan ?meeting=ara,sarah[&topik=...] (meeting dengan
+ * owner; lebih dari 3 karakter → town hall), lama adegan ?demo_detik=N (bawaan 45).
  */
 export default async function KantorPage({ searchParams }: PageProps<"/admin/kantor">) {
   const session = await getAdminSession();
   if (!canAccess(session, "overview")) notFound();
-  const { jam, cepat } = await searchParams;
+  const { jam, cepat, ngobrol, meeting, topik, demo_detik } = await searchParams;
   const data = await getOfficeData();
 
   const start = simStart(jam);
   const speed = Math.min(120, Math.max(1, Number(cepat) || 1));
+  const ids = (v: unknown) =>
+    typeof v === "string"
+      ? v
+          .split(",")
+          .map((x) => x.trim().toLowerCase())
+          .filter((x) => /^[a-z0-9-]{2,32}$/.test(x))
+          .slice(0, 12)
+      : [];
+  const demoScenes = {
+    chat: ids(ngobrol),
+    meeting: ids(meeting),
+    topic: typeof topik === "string" && topik.trim() ? topik.trim().slice(0, 80) : null,
+    seconds: Math.min(600, Math.max(10, Number(demo_detik) || 45)),
+  };
 
   return (
     <>
       <AdminTopbar breadcrumb="Umum / Kantor" title="Kantor" />
-      <OfficeModule initial={data} sim={{ start, speed }} />
+      <OfficeModule initial={data} sim={{ start, speed }} demoScenes={demoScenes} />
     </>
   );
 }
