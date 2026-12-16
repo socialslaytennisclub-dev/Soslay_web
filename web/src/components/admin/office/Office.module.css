@@ -2,7 +2,8 @@
 
 .module {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 12px;
   height: calc(100dvh - 96px);
   min-height: 560px;
@@ -10,33 +11,32 @@
   color: #1c1d2b;
 }
 
-/* ── Panel kiri ── */
+/* ── Bar ruangan (tab di atas kantor, juga di desktop) ── */
 .rooms {
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 16px 10px;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
   background: #fff;
   border-radius: 16px;
   box-shadow: 0 1px 3px rgb(20 22 60 / 0.06);
-  overflow-y: auto;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .roomsTitle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 8px 12px;
-  font-size: 20px;
-  font-weight: 700;
+  display: none;
 }
 
 .roomButton {
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 8px 10px;
+  gap: 8px;
+  flex: none;
+  padding: 6px 12px 6px 6px;
+  white-space: nowrap;
   border: 0;
   border-radius: 12px;
   background: none;
@@ -61,8 +61,8 @@
 .roomIcon {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background: #f1f2f6;
   flex: none;
@@ -73,7 +73,7 @@
 }
 
 .roomName {
-  flex: 1;
+  flex: none;
 }
 
 .roomCount {
@@ -109,6 +109,8 @@
 
 /* ── Panel tengah ── */
 .stage {
+  grid-column: 1;
+  grid-row: 2;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -554,6 +556,8 @@
 
 /* ── Panel kanan: Inspector ── */
 .inspector {
+  grid-column: 2;
+  grid-row: 1 / 3;
   position: relative;
   padding: 18px;
   background: #fff;
@@ -909,20 +913,7 @@
     padding: 0 8px 8px;
   }
 
-  .rooms {
-    flex-direction: row;
-    gap: 6px;
-    padding: 8px;
-    overflow-x: auto;
-  }
-
-  .roomsTitle {
-    display: none;
-  }
-
   .roomButton {
-    width: auto;
-    flex: none;
     padding: 6px 10px;
     font-size: 13px;
   }
