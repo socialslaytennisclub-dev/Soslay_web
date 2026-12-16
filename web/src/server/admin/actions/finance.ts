@@ -104,7 +104,10 @@ export async function saveTransaction(formData: FormData): Promise<TxResult> {
     else if (toAccountId === accountId) fields.toAccountId = "Akun tujuan harus berbeda dari akun asal.";
     if (!Number.isInteger(fee) || fee < 0) fields.fee = "Biaya transfer tidak valid.";
     else if (fee >= amount) fields.fee = "Biaya transfer harus lebih kecil dari jumlah.";
-    if (!fields.amount && !fields.date && !fields.accountId) {
+    // Saldo Kuyy boleh minus: tiket bisa ditarik sebelum activity-nya jalan, sedangkan pemasukan tiket baru masuk
+    // Saldo Kuyy saat activity selesai (minusnya tertutup sendiri).
+    const fromKuyy = data.accounts.find((a) => a.id === accountId)?.systemKey === "kuyy";
+    if (!fields.amount && !fields.date && !fields.accountId && !fromKuyy) {
       const own = id ? data.transactions.find((t) => t.id === id) : null;
       const balance = (accountBalances(data, date).get(accountId) ?? 0) + (own && own.accountId === accountId && own.date <= date ? own.amount : 0);
       if (amount > balance) fields.amount = `Melebihi saldo akun asal pada tanggal itu (Rp${balance.toLocaleString("id-ID")}).`;

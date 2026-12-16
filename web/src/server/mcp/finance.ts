@@ -15,7 +15,7 @@ import { getAdminSession } from "@/server/admin/session";
  * izin (Super Admin / Pencatat keuangan), RLS & Log aktivitas sama persis dengan mencatat manual.
  *
  * Dua sumber dana Social Slay: Rekening BCA Social Slay (akun utama, bank_main) dan Pocket Social Slay (pocket).
- *  · Penarikan saldo Kuyy → masuk Rekening BCA. Tiket Kuyy sejak go-live sudah tercatat otomatis sebagai pemasukan
+ *  · Penarikan saldo Kuyy → masuk Pocket Social Slay (sejak 16 Des 2026; sebelumnya Rekening BCA). Tiket Kuyy sejak go-live sudah tercatat otomatis sebagai pemasukan
  *    di akun "Saldo Kuyy", jadi bagian yang ada di Saldo Kuyy dicatat sebagai TRANSFER (bukan pemasukan lagi, supaya
  *    omzet tidak dobel); sisanya (tiket sebelum go-live yang belum pernah tercatat) dicatat sebagai pemasukan Tiket.
  *    Sejak 1 Des 2026 selalu transfer penuh: tiket bisa ditarik sebelum activity-nya jalan, jadi Saldo Kuyy boleh
@@ -226,15 +226,15 @@ const recordInput = z.object({
 
 const withdrawalInput = z.object({
   date,
-  amount: rupiah.describe("Nominal yang MASUK ke rekening BCA (dari email KlikBCA Bisnis / email penarikan Kuyy)"),
+  amount: rupiah.describe("Nominal yang MASUK ke akun tujuan (dari email penarikan Kuyy / mutasi)"),
   fee: z.number().int().min(0).default(0).describe("Potongan Kuyy saat penarikan, bila email menyebutkannya (jumlah ditarik − jumlah diterima). Tidak ada → 0"),
-  to_account: z.string().default("bca").describe(`${accountRef}. Default Rekening BCA Social Slay`),
+  to_account: z.string().default("pocket").describe(`${accountRef}. Default Pocket Social Slay (penarikan Kuyy masuk ke Pocket)`),
   reference: z.string().max(120).optional().describe("Nomor / ID penarikan Kuyy atau referensi mutasi BCA"),
   mode: z
     .enum(["auto", "transfer", "income"])
     .default("auto")
     .describe(
-      "auto (disarankan) = penarikan sejak 2026-12-01: seluruhnya transfer Saldo Kuyy → BCA (Saldo Kuyy boleh minus bila tiket activity yang belum selesai ikut ditarik). Sebelum itu: bagian yang ada di Saldo Kuyy = transfer, sisanya pemasukan Tiket activity. transfer / income = paksa salah satu (hanya bila admin minta)",
+      "auto (disarankan) = penarikan sejak 2026-12-01: seluruhnya transfer Saldo Kuyy → Pocket (Saldo Kuyy boleh minus bila tiket activity yang belum selesai ikut ditarik). Sebelum itu: bagian yang ada di Saldo Kuyy = transfer, sisanya pemasukan Tiket activity. transfer / income = paksa salah satu (hanya bila admin minta)",
     ),
   note: z.string().max(400).optional().describe("Catatan tambahan, mis. \"email Kuyy + KlikBCA Bisnis 2 Des\""),
   allow_duplicate: allowDuplicate,
@@ -360,7 +360,7 @@ export const FINANCE_TOOLS = [
   {
     name: "record_kuyy_withdrawal",
     description:
-      "Catat penarikan saldo Kuyy ke Rekening BCA Social Slay (dari email penarikan Kuyy / notifikasi KlikBCA Bisnis). Mode auto: penarikan sejak 2026-12-01 seluruhnya TRANSFER Saldo Kuyy → BCA (pemasukan tiket dicatat saat activity selesai; Saldo Kuyy boleh minus sementara bila tiket activity yang belum jalan ikut ditarik). Penarikan sebelum itu: bagian yang ada di Saldo Kuyy = transfer, sisanya (tiket sebelum go-live) PEMASUKAN Tiket activity. Potongan Kuyy → pengeluaran Biaya platform Kuyy. Default dry_run true: tunjukkan pratinjau, simpan setelah admin setuju. Satu panggilan = satu penarikan.",
+      "Catat penarikan saldo Kuyy ke Pocket Social Slay (default; akun lain lewat to_account). Mode auto: penarikan sejak 2026-12-01 seluruhnya TRANSFER Saldo Kuyy → Pocket (pemasukan tiket dicatat saat activity selesai; Saldo Kuyy boleh minus sementara bila tiket activity yang belum jalan ikut ditarik). Penarikan sebelum itu: bagian yang ada di Saldo Kuyy = transfer, sisanya (tiket sebelum go-live) PEMASUKAN Tiket activity. Potongan Kuyy → pengeluaran Biaya platform Kuyy. Default dry_run true: tunjukkan pratinjau, simpan setelah admin setuju. Satu panggilan = satu penarikan.",
     schema: withdrawalInput,
     run: async (args: z.infer<typeof withdrawalInput>): Promise<ToolResult> => {
       const data = await loadFinance();
