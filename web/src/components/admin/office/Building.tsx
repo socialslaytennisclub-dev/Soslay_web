@@ -92,7 +92,7 @@ function LowWall({ seg }: { seg: Seg }) {
   );
 }
 
-function Floor({ rect, c, y = 0.004 }: { rect: Rect; c: string; y?: number }) {
+function Floor({ rect, c, y = 0.02 }: { rect: Rect; c: string; y?: number }) {
   const mat = useMat();
   return (
     <mesh
@@ -115,7 +115,7 @@ function RoomHit({ id, onRoom }: { id: RoomId; onRoom: (id: RoomId) => void }) {
     <mesh
       geometry={GEO.plane}
       rotation={[-Math.PI / 2, 0, 0]}
-      position={[(r.x0 + r.x1) / 2, 0.02, (r.z0 + r.z1) / 2]}
+      position={[(r.x0 + r.x1) / 2, 0.08, (r.z0 + r.z1) / 2]}
       scale={[r.x1 - r.x0, r.z1 - r.z0, 1]}
       material={HIT_MAT}
       onClick={(e) => {
@@ -270,7 +270,7 @@ export const COURT = { x0: 19.5, x1: 27.5, z0: -8, z1: 10, cx: 23.5, cz: 1 };
 function Court() {
   const line = "#ffffff";
   const L = (x0: number, z0: number, x1: number, z1: number) => (
-    <Box key={`${x0}${z0}${x1}${z1}`} p={[(x0 + x1) / 2, 0.075, (z0 + z1) / 2]} s={[Math.max(0.07, x1 - x0), 0.01, Math.max(0.07, z1 - z0)]} c={line} cast={false} />
+    <Box key={`${x0}${z0}${x1}${z1}`} p={[(x0 + x1) / 2, 0.1, (z0 + z1) / 2]} s={[Math.max(0.07, x1 - x0), 0.01, Math.max(0.07, z1 - z0)]} c={line} cast={false} />
   );
   const { x0, x1, z0, z1, cx, cz } = COURT;
   const r = ROOMS.lapangan.rect;
@@ -280,7 +280,7 @@ function Court() {
   return (
     <>
       <Box p={[(r.x0 + r.x1) / 2, 0.03, (r.z0 + r.z1) / 2]} s={[r.x1 - r.x0, 0.06, r.z1 - r.z0]} c="#3f9a5b" cast={false} />
-      <Box p={[cx, 0.065, cz]} s={[x1 - x0, 0.01, z1 - z0]} c="#3f6fc6" cast={false} />
+      <Box p={[cx, 0.08, cz]} s={[x1 - x0, 0.02, z1 - z0]} c="#3f6fc6" cast={false} />
       {L(x0, z0, x0, z1)}
       {L(x1, z0, x1, z1)}
       {L(x0 + 1, z0, x0 + 1, z1)}
@@ -339,9 +339,9 @@ export function Building({ agents, onRoom, courtLights }: BuildingProps) {
     <>
       <Scope id="outside">
         {/* Rumput & jalan setapak */}
-        <Box p={[4, -0.25, 1]} s={[80, 0.5, 60]} c={C.grass} cast={false} />
-        <Box p={[-5, 0.005, 18.5]} s={[3, 0.02, 9]} c="#e4e1da" cast={false} />
-        <Box p={[-5, 0.01, 14.8]} s={[2, 0.02, 1.2]} c="#3a3d48" cast={false} />
+        <Box p={[4, -0.29, 1]} s={[80, 0.5, 60]} c={C.grass} cast={false} />
+        <Box p={[-5, -0.01, 18.5]} s={[3, 0.02, 9]} c="#e4e1da" cast={false} />
+        <Box p={[-5, 0.02, 14.9]} s={[2, 0.02, 1.0]} c="#3a3d48" cast={false} />
         {(
           [
             [-23.5, -12], [-24, -6], [-23.5, 0], [-24, 6], [-23.5, 12], [-18, -17.5], [-11, -17.8], [-4, -17.5], [4, -17.8], [11, -17.5],
@@ -436,7 +436,7 @@ export function Building({ agents, onRoom, courtLights }: BuildingProps) {
       </Scope>
 
       <Scope id="meeting">
-        <Cyl p={[MEETING_CENTER[0], 0.012, MEETING_CENTER[1]]} r={2.5} h={0.02} c="#d8d3cb" />
+        <Cyl p={[MEETING_CENTER[0], 0.04, MEETING_CENTER[1]]} r={2.5} h={0.02} c="#d8d3cb" />
         <Cyl p={[MEETING_CENTER[0], 0.37, MEETING_CENTER[1]]} r={0.08} h={0.72} c="#c9ccd4" />
         <Cyl p={[MEETING_CENTER[0], 0.74, MEETING_CENTER[1]]} r={0.7} h={0.05} c={C.white} />
         <Plant p={[MEETING_CENTER[0], MEETING_CENTER[1]]} s={0.35} />
@@ -469,7 +469,7 @@ export function Building({ agents, onRoom, courtLights }: BuildingProps) {
         <Box p={[-8.6, 0.65, 13.05]} s={[2.6, 0.6, 0.25]} c="#e1d3bf" />
         <Box p={[-9.95, 0.45, 12.6]} s={[0.25, 0.5, 0.9]} c="#e1d3bf" />
         <Box p={[-7.25, 0.45, 12.6]} s={[0.25, 0.5, 0.9]} c="#e1d3bf" />
-        <Box p={[-8.6, 0.006, 11.2]} s={[3.2, 0.012, 2]} c="#5e9aa0" cast={false} />
+        <Box p={[-8.6, 0.05, 11.2]} s={[3.2, 0.02, 2]} c="#5e9aa0" cast={false} />
         <Cyl p={[-8.6, 0.38, 11.1]} r={0.55} h={0.06} c={C.wood} />
         <Cyl p={[-8.6, 0.18, 11.1]} r={0.06} h={0.36} c={C.woodDark} />
         <Plant p={[-19.2, 8.8]} s={1.1} />
@@ -481,7 +481,7 @@ export function Building({ agents, onRoom, courtLights }: BuildingProps) {
 
       <Scope id="owner">
         <Floor rect={R.owner.rect} c="#f0ece4" />
-        <Box p={[8.5, 0.008, 8.6]} s={[9.6, 0.014, 9.6]} c="#a07b5a" cast={false} />
+        <Box p={[8.5, 0.05, 8.6]} s={[9.6, 0.02, 9.6]} c="#a07b5a" cast={false} />
         <GlassWall seg={[3, 2, 14, 2]} h={1.7} />
         <GlassWall seg={[3, 2, 3, 5.8]} h={1.7} />
         <GlassWall seg={[3, 7.6, 3, 14]} h={1.7} />
