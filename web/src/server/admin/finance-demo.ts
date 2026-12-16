@@ -26,7 +26,8 @@ const acc = (id: string, name: string, type: FinAccount["type"], systemKey: stri
 });
 
 const ACCOUNTS: FinAccount[] = [
-  acc("acc-bca", "Bank BCA", "bank", "bank_main", "Akun utama", 45_000_000, false, "•••• 4821"),
+  acc("acc-bca", "Rekening BCA Social Slay", "bank", "bank_main", "Akun utama · penarikan saldo Kuyy masuk ke sini", 45_000_000, false, "•••• 4821"),
+  acc("acc-pocket", "Pocket Social Slay", "bank", "pocket", "Kantong belanja operasional · reimburse ke rekening pribadi owner keluar dari sini", 0),
   acc("acc-pg", "Payment gateway", "payment_gateway", "payment_gateway", "Penampung tiket & order shop", 2_000_000, true),
   acc("acc-kas", "Kas tunai", "cash", "cash", "Dipegang host / admin", 4_600_000),
   acc("acc-kuyy", "Saldo Kuyy", "platform", "kuyy", "Tiket Kuyy yang belum di-withdraw", 0, true),
@@ -46,6 +47,7 @@ const CATS: CatSeed[] = [
   ["cat-food", "Konsumsi & hadiah", "expense", "opex", "Biaya Produksi", null, false, null, ["makan", "konsumsi", "pengeluaran team"]],
   ["cat-software", "Software & langganan", "expense", "opex", "Biaya Produksi", null, false, null, ["utilities", "adobe", "drive", "subscription"]],
   ["cat-transport", "Transportasi", "expense", "opex", "Biaya Produksi", null, false, "Sewa mobil, bensin", ["bensin", "sewa mobil", "sewa mobile", "tol", "parkir"]],
+  ["cat-rpd", "RPD Modal", "expense", "cogs", "Biaya Produksi", null, false, "Modal event RPD: transport, hotel (Agoda), dll.", ["rpd", "agoda", "hiace"]],
   ["cat-merchprod", "Produksi merchandise", "expense", "cogs", "Biaya Produksi", null, false, "Cetak kaos, sample, packaging · masuk baris HPP", ["tshirt", "t-shirt", "cetak", "sample", "packaging", "stempel", "paper bag", "goodiebag", "plastik bag", "custom character"]],
   ["cat-pgfee", "Biaya payment gateway", "expense", "opex", "Biaya Produksi", "pg_fee", false, "Dari potongan pencairan PG", []],
   ["cat-kuyyfee", "Biaya platform Kuyy", "expense", "opex", "Biaya Produksi", "kuyy_fee", false, "Selisih tiket Kuyy vs jumlah withdraw", []],
@@ -144,14 +146,14 @@ export function buildFinanceDemo(sessions: FinSession[]): FinanceData {
     // Saldo Kuyy dicairkan ke bank (transfer) + fee Kuyy.
     const kuyyIn = txs.filter((t) => t.accountId === "acc-kuyy" && t.type === "income" && t.date.startsWith(ym)).reduce((s, t) => s + t.amount, 0);
     if (kuyyIn) {
-      const parent = push({ type: "transfer", date: day(ym, 30), amount: kuyyIn, accountId: "acc-kuyy", toAccountId: "acc-bca", description: "Withdraw Kuyy → Bank BCA", source: "manual" });
+      const parent = push({ type: "transfer", date: day(ym, 30), amount: kuyyIn, accountId: "acc-kuyy", toAccountId: "acc-bca", description: "Withdraw Kuyy → Rekening BCA", source: "manual" });
       const fee = round(kuyyIn * 0.04, 1000);
       const feeId = push({ type: "expense", date: day(ym, 30), amount: fee, categoryId: "cat-kuyyfee", accountId: "acc-bca", description: "Biaya platform Kuyy", source: "transfer_fee" });
       const f = txs.find((t) => t.id === feeId)!;
       f.parentId = parent;
     }
     // Kas tunai disetor ke bank tiap bulan.
-    push({ type: "transfer", date: day(ym, 29), amount: 1_500_000, accountId: "acc-kas", toAccountId: "acc-bca", description: "Setor kas tunai → Bank BCA" });
+    push({ type: "transfer", date: day(ym, 29), amount: 1_500_000, accountId: "acc-kas", toAccountId: "acc-bca", description: "Setor kas tunai → Rekening BCA" });
     if (ym >= "2026-01" && i % 2 === 0) push({ type: "owner_withdrawal", date: day(ym, 30), amount: 20_000_000, accountId: "acc-bca", description: "Penarikan pemilik", ownerName: "Pemilik" });
   }
 
