@@ -24,7 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { Component, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
 import { STATUS_LABEL, SMALL_MEETING_MAX, ownerChatActive, ownerMeetingActive, type AgentStatus, type OfficeAgent, type OfficeAgentStatus, type OfficeData, type OfficeSession, type RoomId } from "@/lib/office/types";
 import type { Pose } from "./Chibi";
@@ -42,41 +42,57 @@ const Scene = memo(function Scene(props: SceneProps) {
   return <OfficeScene {...props} />;
 });
 
-/** Pengaman tampilan 3D: error di scene (mis. WebGL tidak tersedia) tidak menjatuhkan seluruh halaman Kantor. */
-class SceneBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
-  state = { error: null as Error | null };
-  static getDerivedStateFromError(error: Error) {
-    return { error };
+/** Kotak pesan di area 3D (dipakai saat scene gagal / WebGL tidak ada). */
+function SceneMessage({ title, detail, error, onRetry }: { title: string; detail: string; error?: string; onRetry?: () => void }) {
+  return (
+    <div className={styles.sceneLoading} role="alert">
+      <div className={styles.sceneError}>
+        <strong>{title}</strong>
+        <span>{detail}</span>
+        {error && <code>{error}</code>}
+        {onRetry && (
+          <button type="button" onClick={onRetry}>
+            Muat ulang
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Pengaman tampilan 3D: error di scene (mis. konteks WebGL gagal dibuat) tidak menjatuhkan seluruh halaman Kantor. */
+class SceneBoundary extends Component<{ children: ReactNode }, { message: string | null }> {
+  state = { message: null as string | null };
+  static getDerivedStateFromError(error: unknown) {
+    // Simpan teksnya (bukan nilai yang dilempar): null/undefined pun tetap dianggap gagal.
+    const message = error instanceof Error ? error.message : String(error);
+    return { message: message || "Error tanpa pesan" };
   }
-  componentDidCatch(error: Error) {
+  componentDidCatch(error: unknown) {
     console.error("[Kantor] tampilan 3D gagal:", error);
   }
   render() {
-    if (!this.state.error) return this.props.children;
-    return (
-      <div className={styles.sceneLoading} role="alert">
-        <div className={styles.sceneError}>
-          <strong>Tampilan 3D kantor gagal dimuat.</strong>
-          <span>Status tim di panel kanan tetap bisa dibaca.</span>
-          <code>{this.state.error.message || String(this.state.error)}</code>
-          <button type="button" onClick={() => this.setState({ error: null })}>
-            Coba lagi
-          </button>
-        </div>
-      </div>
-    );
+    if (this.state.message === null) return this.props.children;
+    // Muat ulang halaman penuh: import scene yang gagal (mis. chunk) tidak akan dicoba ulang dengan reset state saja.
+    return <SceneMessage title="Tampilan 3D kantor gagal dimuat." detail="Status tim di panel kanan tetap bisa dibaca." error={this.state.message} onRetry={() => window.location.reload()} />;
   }
 }
 
-/** Browser bisa membuat konteks WebGL? (tanpa itu Canvas three.js langsung error). */
+/** WebGL 2 tersedia? (three.js r163+ tidak mendukung WebGL 1). Dicek sekali, konteks uji langsung dilepas. */
+let webglCache: boolean | null = null;
 function webglAvailable() {
-  try {
-    const c = document.createElement("canvas");
-    return Boolean(c.getContext("webgl2") || c.getContext("webgl"));
-  } catch {
-    return false;
+  if (webglCache === null) {
+    try {
+      const gl = document.createElement("canvas").getContext("webgl2");
+      webglCache = Boolean(gl);
+      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      webglCache = false;
+    }
   }
+  return webglCache;
 }
+const noSubscribe = () => () => {};
 
 const ROOM_ICON: Record<RoomId | "kantor", LucideIcon> = {
   kantor: Building2,
@@ -134,7 +150,8 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
   const [data, setData] = useState(initial);
   const now = useClock(sim, 2000);
   const ready = now > 0;
-  const [webgl] = useState(() => typeof document === "undefined" || webglAvailable());
+  // null di server & saat hidrasi (markup sama), lalu hasil cek di browser.
+  const webgl = useSyncExternalStore(noSubscribe, webglAvailable, () => null);
   const [focus, setFocus] = useState<RoomId | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [gathered, setGathered] = useState(false);
@@ -356,7 +373,7 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
             <>
               <span>· Malam</span>
               <span>· {wibClock(now)} WIB</span>
-              {ready && <span>· {overtimeCount} lembur</span>}
+              <span>· {overtimeCount} lembur</span>
             </>
           ) : (
             <>
@@ -376,17 +393,16 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
 
         <div className={cx(styles.canvasWrap, !focus && styles.overview)}>
           {ready &&
+            webgl !== null &&
             (webgl ? (
               <SceneBoundary>
                 <Scene {...sceneProps} />
               </SceneBoundary>
             ) : (
-              <div className={styles.sceneLoading} role="alert">
-                <div className={styles.sceneError}>
-                  <strong>Browser ini tidak mendukung tampilan 3D (WebGL).</strong>
-                  <span>Status tim di panel kanan tetap bisa dibaca. Coba Chrome atau Safari terbaru, atau aktifkan akselerasi grafis.</span>
-                </div>
-              </div>
+              <SceneMessage
+                title="Browser ini tidak mendukung tampilan 3D (WebGL 2)."
+                detail="Status tim di panel kanan tetap bisa dibaca. Coba Chrome atau Safari terbaru, atau aktifkan akselerasi grafis."
+              />
             ))}
 
           <div className={styles.overlay} aria-hidden={false}>

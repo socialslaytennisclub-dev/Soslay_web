@@ -97,8 +97,11 @@ type LiveData = {
   ownerMeeting: OwnerMeeting | null;
 };
 
+/** Ada database (Supabase + service role)? Tanpa itu modul memakai status contoh (demo lokal). */
+const hasDb = () => isSupabaseConfigured && hasServiceRoleKey();
+
 async function loadLive(): Promise<LiveData | null> {
-  if (!isSupabaseConfigured || !hasServiceRoleKey()) return null;
+  if (!hasDb()) return null;
   const db = createSupabaseAdminClient();
   if (!db) return null;
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
@@ -128,6 +131,7 @@ async function loadLive(): Promise<LiveData | null> {
       look: fallback?.look ?? DEFAULT_ROSTER[2].look,
     };
   });
+  if (statusRes.error) console.error("[Kantor] gagal membaca office_status:", statusRes.error.message);
   const statuses: OfficeAgentStatus[] = ((statusRes.data ?? []) as StatusRow[]).map((r) => ({
     agentId: r.agent_id,
     status: (AGENT_STATUSES as readonly string[]).includes(r.status) ? (r.status as AgentStatus) : "idle",
@@ -180,11 +184,21 @@ async function loadSessions(): Promise<{ live: OfficeSession | null; upcoming: O
 
 export async function getOfficeData(): Promise<OfficeData> {
   const now = new Date();
-  const [live, sessions] = await Promise.all([loadLive().catch(() => null), loadSessions()]);
+  // Gagal baca tidak menjatuhkan halaman, tapi dicatat di log server (Vercel) supaya tidak diam-diam "Belum ada laporan".
+  const [live, sessions] = await Promise.all([
+    loadLive().catch((e) => {
+      console.error("[Kantor] gagal membaca tabel office_*:", e);
+      return null;
+    }),
+    loadSessions().catch((e) => {
+      console.error("[Kantor] gagal membaca sesi tenis:", e);
+      return { live: null, upcoming: [] };
+    }),
+  ]);
   // Status contoh HANYA tanpa database (demo lokal). Di production tabel yang belum terisi (atau gagal dibaca)
   // berarti "belum ada laporan": tanpa tugas, tanpa lembur — bukan tugas contoh yang tampak sungguhan.
   // OFFICE_SIMULATE_EMPTY=1 (hanya untuk tes lokal): tiru production yang tabelnya belum terisi.
-  const demo = (!isSupabaseConfigured || !hasServiceRoleKey()) && process.env.OFFICE_SIMULATE_EMPTY !== "1";
+  const demo = !hasDb() && process.env.OFFICE_SIMULATE_EMPTY !== "1";
   const demoData = demo ? demoStatuses(now) : null;
   return {
     agents: live?.agents ?? DEFAULT_ROSTER,
