@@ -15,6 +15,36 @@ Kode: `web/src/app/api/mcp/route.ts`, `web/src/server/mcp/*`.
 | `preview_activity_import` | Cek tanpa menyimpan: venue yang dipakai, member yang cocok, yang belum daftar (ghost), yang dilewati |
 | `import_activity` | Buat activity + masukkan peserta (setelah admin setuju dengan preview). Opsional `cover_url` = gambar event Kuyy (static.kuyy.app): server mengunduh & meng-upload ke bucket `session-covers`, lalu jadi foto cover. Foto gagal diunduh → activity tetap dibuat tanpa cover |
 | `set_activity_cover` | Pasang / ganti foto cover activity yang sudah ada dengan gambar event Kuyy |
+| `finance_overview` | Keuangan: akun + saldo hari ini, kategori pemasukan / pengeluaran |
+| `list_transactions` | Cari transaksi (tanggal, akun, jenis, kata kunci, nominal) — cek sudah dicatat atau belum |
+| `record_transaction` | Catat pemasukan / pengeluaran / transfer (sama dengan Keuangan → Catat transaksi) |
+| `record_kuyy_withdrawal` | Catat penarikan saldo Kuyy ke Rekening BCA Social Slay (lihat bawah) |
+| `record_reimbursement` | Catat reimburse dari Pocket Social Slay ke rekening pribadi owner sebagai pengeluaran sesuai barangnya |
+
+Semua alat keuangan default `dry_run: true` (pratinjau); simpan dengan `dry_run: false` setelah admin setuju.
+Transaksi dengan tanggal, nominal & akun yang sama ditahan (`allow_duplicate: true` bila memang transaksi baru).
+Akun `MCP_ACTOR_EMAIL` butuh izin **Keuangan** di role-nya (lihat = Pencatat keuangan cukup untuk mencatat).
+
+### Keuangan: dua sumber dana
+
+- **Rekening BCA Social Slay** (akun utama) — penarikan saldo Kuyy masuk ke sini.
+- **Pocket Social Slay** — reimburse ke rekening pribadi owner keluar dari sini.
+
+Migrasi `20261216000000_finance_pocket_account.sql` mengganti nama "Bank BCA" → "Rekening BCA Social Slay"
+dan membuat akun Pocket bila belum ada.
+
+**Penarikan saldo Kuyy** (`record_kuyy_withdrawal`, mode `auto`): tiket Kuyy sejak go-live sudah dicatat
+otomatis sebagai pemasukan di akun *Saldo Kuyy*. Bagian penarikan yang ada di Saldo Kuyy dicatat sebagai
+**transfer Saldo Kuyy → BCA** (bukan pemasukan lagi, supaya omzet tidak dobel); sisanya — tiket sebelum
+go-live yang belum pernah tercatat — dicatat sebagai **pemasukan Tiket activity** di BCA. Potongan Kuyy →
+pengeluaran *Biaya platform Kuyy*.
+
+> Catat penarikan Kuyy dari email ini: 2 Des Rp8.672.500 dan 11 Des Rp4.817.500.
+
+**Reimburse** (`record_reimbursement`): pengeluaran dari Pocket, kategori sesuai barangnya, keterangan
+"<barang> · dibayar <owner>", catatan "Reimburse dari Pocket Social Slay ke rekening pribadi <owner>".
+
+> Catat reimburse Agoda Rp1.850.000 tanggal 10 Des, dibayar owner, untuk hotel trip.
 
 ## Setup (sekali)
 
