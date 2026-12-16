@@ -5,7 +5,7 @@ import { accountBalances } from "@/lib/finance/reports";
 import type { FinAccount, FinCategory, FinTx, FinanceData } from "@/lib/finance/types";
 import { selectableCategory } from "@/lib/finance/views";
 import { PUBLIC_SITE_URL } from "@/lib/wa-invite";
-import { saveTransaction } from "@/server/admin/actions/finance";
+import { deleteTransaction, saveTransaction } from "@/server/admin/actions/finance";
 import { financeRole, getFinanceData } from "@/server/admin/finance-repo";
 import { getAdminSession } from "@/server/admin/session";
 
@@ -129,9 +129,25 @@ type TxDraft = {
   tripId?: string;
 };
 
-async function save(d: TxDraft) {
+/** Transaksi dari kode TRX-… atau id. Baris biaya transfer → arahkan ke transfer induknya. */
+function findTx(data: FinanceData, ref: string): FinTx | { error: string } {
+  const q = ref.trim().toUpperCase();
+  const tx = data.transactions.find((t) => t.id === ref.trim() || t.code.toUpperCase() === q);
+  if (!tx) return { error: `Transaksi "${ref}" tidak ditemukan — cari kodenya dengan list_transactions.` };
+  if (tx.parentId) {
+    const parent = data.transactions.find((t) => t.id === tx.parentId);
+    return { error: `${tx.code} adalah biaya transfer milik ${parent?.code ?? "transfer lain"} — ubah / hapus lewat transfer induknya (fee).` };
+  }
+  return tx;
+}
+
+/** Biaya transfer (baris pengeluaran anak) dari sebuah transfer. */
+const feeOf = (data: FinanceData, tx: FinTx) => data.transactions.filter((t) => t.parentId === tx.id).reduce((s, t) => s + t.amount, 0);
+
+async function save(d: TxDraft, id?: string) {
   const f = new FormData();
   const put = (k: string, v: string | number | undefined) => v !== undefined && v !== "" && f.set(k, String(v));
+  put("id", id);
   put("type", d.type);
   put("date", d.date);
   put("amount", d.amount);
@@ -206,6 +222,28 @@ const listInput = z.object({
   query: z.string().optional().describe("Cari di keterangan / pihak / catatan / kode TRX"),
   amount: z.number().int().optional().describe("Nominal persis (Rupiah)"),
   limit: z.number().int().min(1).max(200).default(30),
+});
+
+const txRef = z.string().min(1).describe("Kode transaksi TRX-… (dari list_transactions) atau id-nya");
+
+const updateTxInput = z.object({
+  transaction: txRef,
+  date: date.optional(),
+  amount: rupiah.optional().describe("Nominal baru (Rupiah). Transfer: jumlah yang keluar dari akun asal"),
+  account: z.string().optional().describe(`${accountRef}. Pemasukan: akun penerima; pengeluaran / transfer: akun asal`),
+  to_account: z.string().optional().describe("Transfer saja: akun tujuan baru"),
+  fee: z.number().int().min(0).optional().describe("Transfer saja: biaya / potongan baru (0 = hapus biaya)"),
+  category: z.string().optional().describe("Pemasukan / pengeluaran: kategori baru"),
+  description: z.string().max(200).optional(),
+  counterparty: z.string().max(120).optional(),
+  note: z.string().max(500).optional().describe('Catatan baru; "" = kosongkan'),
+  dry_run: dryRun,
+});
+
+const deleteTxInput = z.object({
+  transaction: txRef,
+  reason: z.string().max(200).optional().describe("Alasan, mis. \"salah catat — tidak ada di email penarikan\""),
+  confirm: z.boolean().default(false).describe("false (default) = hanya tampilkan yang akan dihapus; true = hapus, HANYA setelah admin setuju"),
 });
 
 const recordInput = z.object({
@@ -444,6 +482,88 @@ export const FINANCE_TOOLS = [
       const bal = balanceOn(data, from.id, args.date);
       const warn = bal < args.amount ? [`Catatan: saldo ${from.name} di Keuangan pada ${args.date} ${rp(bal)} — lebih kecil dari reimburse ini (saldo akan minus). Cek apakah ada uang masuk ke ${from.name} yang belum dicatat.`, ""] : [];
       return commit(data, [draft], { dryRun: args.dry_run, allowDuplicate: args.allow_duplicate, head: warn });
+    },
+  },
+  {
+    name: "update_transaction",
+    description:
+      "Ubah transaksi Keuangan yang sudah ada (kode TRX-… dari list_transactions): tanggal, nominal, akun, akun tujuan, biaya transfer, kategori, keterangan, pihak, catatan. Patch parsial: yang tidak dikirim tetap. Jenis transaksi tidak bisa diubah (hapus lalu catat ulang). Lewat form edit Keuangan (aturan & izin sama). Default dry_run true: tunjukkan lama → baru, simpan setelah admin setuju.",
+    schema: updateTxInput,
+    run: async (args: z.infer<typeof updateTxInput>): Promise<ToolResult> => {
+      const data = await loadFinance();
+      if ("content" in data) return data;
+      const tx = findTx(data, args.transaction);
+      if ("error" in tx) return text(tx.error, true);
+      if (tx.type !== "income" && tx.type !== "expense" && tx.type !== "transfer") return text(`${tx.code} (${TYPE_LABEL[tx.type]}) tidak bisa diubah lewat Claude — ubah di admin Keuangan.`, true);
+      const oldFee = feeOf(data, tx);
+      const next: TxDraft = { type: tx.type, date: tx.date, amount: tx.amount, accountId: tx.accountId, toAccountId: tx.toAccountId ?? undefined, fee: oldFee || undefined, categoryId: tx.categoryId ?? undefined, description: tx.description, counterparty: tx.counterparty ?? undefined, note: tx.note ?? undefined, sessionId: tx.sessionId ?? undefined, tripId: tx.tripId ?? undefined };
+      if (args.date !== undefined) next.date = args.date;
+      if (args.amount !== undefined) next.amount = args.amount;
+      if (args.account !== undefined) {
+        const a = resolveAccount(data, args.account);
+        if ("error" in a) return text(a.error, true);
+        next.accountId = a.id;
+      }
+      if (args.to_account !== undefined || args.fee !== undefined) {
+        if (tx.type !== "transfer") return text("to_account & fee hanya untuk transfer.", true);
+      }
+      if (args.to_account !== undefined) {
+        const a = resolveAccount(data, args.to_account);
+        if ("error" in a) return text(a.error, true);
+        next.toAccountId = a.id;
+      }
+      if (args.fee !== undefined) next.fee = args.fee || undefined;
+      if (args.category !== undefined) {
+        if (tx.type === "transfer") return text("Transfer tidak punya kategori.", true);
+        const c = resolveCategory(data, tx.type, args.category);
+        if ("error" in c) return text(c.error, true);
+        next.categoryId = c.id;
+      }
+      if (args.description !== undefined) next.description = args.description;
+      if (args.counterparty !== undefined) next.counterparty = args.counterparty;
+      if (args.note !== undefined) next.note = args.note;
+
+      const acc = (id?: string | null) => data.accounts.find((a) => a.id === id)?.name ?? "—";
+      const cat = (id?: string | null) => data.categories.find((c) => c.id === id)?.name ?? "—";
+      const show = (v: string | undefined | null) => (v ? `"${v}"` : "(kosong)");
+      const changes = [
+        next.date !== tx.date && `- Tanggal: ${tx.date} → ${next.date}`,
+        next.amount !== tx.amount && `- Nominal: ${rp(tx.amount)} → ${rp(next.amount)}`,
+        next.accountId !== tx.accountId && `- ${tx.type === "income" ? "Akun" : "Akun asal"}: ${acc(tx.accountId)} → ${acc(next.accountId)}`,
+        tx.type === "transfer" && (next.toAccountId ?? null) !== tx.toAccountId && `- Akun tujuan: ${acc(tx.toAccountId)} → ${acc(next.toAccountId)}`,
+        tx.type === "transfer" && (next.fee ?? 0) !== oldFee && `- Biaya transfer: ${rp(oldFee)} → ${rp(next.fee ?? 0)}`,
+        (next.categoryId ?? null) !== tx.categoryId && `- Kategori: ${cat(tx.categoryId)} → ${cat(next.categoryId)}`,
+        next.description !== tx.description && `- Keterangan: ${show(tx.description)} → ${show(next.description)}`,
+        (next.counterparty ?? null) !== tx.counterparty && `- Pihak: ${show(tx.counterparty)} → ${show(next.counterparty)}`,
+        (next.note ?? null) !== tx.note && `- Catatan: ${show(tx.note)} → ${show(next.note)}`,
+      ].filter((l): l is string => Boolean(l));
+      const head = `${txLine(data, tx).slice(2)}${oldFee ? ` · biaya transfer ${rp(oldFee)}` : ""}`;
+      if (!changes.length) return text(`${head}\nTidak ada perubahan — semua nilai sudah sama.`);
+      if (args.dry_run) return text([head, "Perubahan (BELUM disimpan):", ...changes, "", "Tunjukkan ke admin; setelah setuju panggil lagi dengan dry_run false."].join("\n"));
+      const res = await save(next, tx.id);
+      if (!res.ok) {
+        const fields = "fields" in res && res.fields ? Object.values(res.fields).join("; ") : "";
+        return text(`Gagal menyimpan ${tx.code}: ${res.error}${fields ? ` — ${fields}` : ""}`, true);
+      }
+      return text([`${tx.code} diperbarui:`, ...changes, KEUANGAN_LINK].join("\n"));
+    },
+  },
+  {
+    name: "delete_transaction",
+    description:
+      "Hapus transaksi Keuangan (kode TRX-… dari list_transactions), mis. salah catat / dobel. Biaya transfernya ikut terhapus. Bisa dipulihkan dari admin Keuangan. Default hanya menampilkan apa yang akan dihapus; hapus dengan confirm true SETELAH admin setuju.",
+    schema: deleteTxInput,
+    run: async (args: z.infer<typeof deleteTxInput>): Promise<ToolResult> => {
+      const data = await loadFinance();
+      if ("content" in data) return data;
+      const tx = findTx(data, args.transaction);
+      if ("error" in tx) return text(tx.error, true);
+      const fee = data.transactions.filter((t) => t.parentId === tx.id);
+      const lines = [txLine(data, tx), ...fee.map((t) => `${txLine(data, t)} (biaya transfer, ikut terhapus)`)];
+      if (!args.confirm) return text(["Akan dihapus (BELUM dihapus):", ...lines, "", "Tunjukkan ke admin; setelah setuju panggil lagi dengan confirm true."].join("\n"));
+      const res = await deleteTransaction(tx.id, args.reason);
+      if (!res.ok) return text(`Gagal menghapus ${tx.code}: ${res.error}`, true);
+      return text(["Dihapus:", ...lines, res.message, KEUANGAN_LINK].join("\n"));
     },
   },
 ] as const;

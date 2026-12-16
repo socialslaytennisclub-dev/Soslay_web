@@ -20,10 +20,12 @@ Kode: `web/src/app/api/mcp/route.ts`, `web/src/server/mcp/*`.
 | `record_transaction` | Catat pemasukan / pengeluaran / transfer (sama dengan Keuangan → Catat transaksi) |
 | `record_kuyy_withdrawal` | Catat penarikan saldo Kuyy ke Pocket Social Slay (lihat bawah) |
 | `record_reimbursement` | Catat reimburse dari Pocket Social Slay ke rekening pribadi owner sebagai pengeluaran sesuai barangnya |
+| `update_transaction` | Ubah transaksi yang sudah ada (kode TRX-…): tanggal, nominal, akun, akun tujuan, biaya transfer, kategori, keterangan, pihak, catatan |
+| `delete_transaction` | Hapus transaksi salah catat / dobel (biaya transfernya ikut terhapus; bisa dipulihkan di admin). Tanpa `confirm: true` hanya pratinjau |
 
 Semua alat keuangan default `dry_run: true` (pratinjau); simpan dengan `dry_run: false` setelah admin setuju.
 Transaksi dengan tanggal, nominal & akun yang sama ditahan (`allow_duplicate: true` bila memang transaksi baru).
-Akun `MCP_ACTOR_EMAIL` butuh izin **Keuangan** di role-nya (lihat = Pencatat keuangan cukup untuk mencatat).
+Akun `MCP_ACTOR_EMAIL` butuh izin **Keuangan** di role-nya (lihat = Pencatat keuangan cukup untuk mencatat). Mengubah / menghapus transaksi yang dicatat orang lain butuh izin Keuangan penuh (edit); Pencatat hanya bisa mengoreksi catatannya sendiri.
 
 ### Keuangan: dua sumber dana
 
