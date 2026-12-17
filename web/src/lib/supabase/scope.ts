@@ -4,7 +4,7 @@
  * di /admin tanpa saling menimpa.
  *
  * - member: cookie bawaan Supabase (sesi member yang sudah ada tetap berlaku)
- * - admin : cookie terpisah untuk /admin & /masuk/admin
+ * - admin : cookie terpisah untuk /admin, /api/admin & /masuk/admin
  */
 export type AuthScope = "member" | "admin";
 
@@ -18,7 +18,7 @@ export const SCOPE_COOKIE: Record<AuthScope, string | undefined> = {
 export const SCOPE_HEADER = "x-soslay-auth-scope";
 
 export function scopeForPath(pathname: string): AuthScope {
-  return pathname === "/admin" || pathname.startsWith("/admin/") || pathname === "/masuk/admin" ? "admin" : "member";
+  return pathname === "/admin" || pathname.startsWith("/admin/") || pathname.startsWith("/api/admin/") || pathname === "/masuk/admin" ? "admin" : "member";
 }
 
 export const cookieOptionsFor = (scope: AuthScope) => (SCOPE_COOKIE[scope] ? { name: SCOPE_COOKIE[scope] } : undefined);

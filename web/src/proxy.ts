@@ -9,7 +9,7 @@ import { cookieOptionsFor, SCOPE_HEADER, scopeForPath } from "@/lib/supabase/sco
  * Otorisasi sebenarnya (role & izin modul) tetap di server: layout admin + RLS.
  * Tanpa env Supabase, proxy tidak melakukan apa-apa (mode demo).
  *
- * Sesi admin & member terpisah: /admin & /masuk/admin memakai cookie admin, sisanya cookie
+ * Sesi admin & member terpisah: /admin, /api/admin & /masuk/admin memakai cookie admin, sisanya cookie
  * member (lihat lib/supabase/scope). Scope diteruskan ke server lewat header SCOPE_HEADER.
  */
 export async function proxy(request: NextRequest) {
@@ -69,6 +69,8 @@ export const config = {
   // Vercel tanpa menunggu cek sesi ke Supabase di setiap pindah halaman.
   matcher: [
     "/admin/:path*",
+    // API admin (mis. polling Kantor) harus membaca cookie sesi admin, bukan member.
+    "/api/admin/:path*",
     "/akun/:path*",
     "/masuk/:path*",
     "/daftar",

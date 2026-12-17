@@ -1,7 +1,7 @@
 import { getOfficeData } from "@/server/admin/office-repo";
 import { canAccess, getAdminSession } from "@/server/admin/session";
 
-/** Data modul Kantor untuk halaman /admin/kantor (dipanggil ulang tiap 60 detik). Hanya admin. */
+/** Data modul Kantor untuk halaman /admin/kantor (dipanggil ulang tiap 5 detik selama tab terlihat). Hanya admin. */
 export const dynamic = "force-dynamic";
 
 const NO_STORE = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };

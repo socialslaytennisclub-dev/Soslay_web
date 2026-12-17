@@ -1306,3 +1306,8 @@
   opacity: 0.85;
   text-overflow: ellipsis;
 }
+
+.expired {
+  color: #b42318;
+  font-weight: 600;
+}
