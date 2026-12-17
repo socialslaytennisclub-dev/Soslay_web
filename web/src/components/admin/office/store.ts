@@ -11,7 +11,7 @@ type Overlay = { el: HTMLElement; anchor: Anchor };
 
 export type OfficeStore = {
   /** Posisi kaki karakter (x, z) & ruangan tempatnya sekarang. */
-  agents: Map<string, { x: number; y: number; z: number; visible: boolean; room: string; seated: boolean }>;
+  agents: Map<string, { x: number; y: number; z: number; visible: boolean; room: string; seated: boolean; walking?: boolean; ux?: number; uz?: number }>;
   overlays: Map<string, Overlay>;
   register: (key: string, anchor: Anchor) => (el: HTMLElement | null) => void;
 };

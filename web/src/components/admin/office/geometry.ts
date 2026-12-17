@@ -10,4 +10,8 @@ export const GEO = {
   cone: new THREE.ConeGeometry(1, 1, 18),
   torus: new THREE.TorusGeometry(1, 0.12, 8, 24),
   plane: new THREE.PlaneGeometry(1, 1),
+  /** Setengah cincin (lengkung senyum / kelopak), di bidang XY. */
+  arc: new THREE.TorusGeometry(1, 0.16, 8, 20, Math.PI),
+  /** Setengah lingkaran bawah (mulut terbuka), menghadap +Z. */
+  halfDisc: new THREE.CircleGeometry(1, 20, Math.PI, Math.PI),
 };

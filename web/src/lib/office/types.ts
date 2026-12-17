@@ -3,7 +3,11 @@
  * Tipe bersama server (API /api/admin/office) dan klien (scene 3D + panel).
  */
 
-export type RoomId = "lobi" | "owner" | "meeting" | "townhall" | "operasional" | "produk" | "development" | "lapangan";
+/**
+ * "kafe" = coffee shop di taman depan lobi, "hiburan" = entertainment room di kanan jalan masuk
+ * (tempat istirahat siang, bukan ruangan kerja).
+ */
+export type RoomId = "lobi" | "kafe" | "hiburan" | "owner" | "meeting" | "townhall" | "operasional" | "produk" | "development" | "lapangan" | "padel";
 
 /**
  * Status utama pegawai, urut prioritas: yang menunggu owner paling atas (nunggu kamu → siap dicek →
@@ -24,16 +28,66 @@ export const STATUS_LABEL: Record<AgentStatus | "inactive" | "away", string> = {
 };
 
 /** Tampilan karakter chibi (semua dibuat di kode). */
+/**
+ * Nama klip animasi model 3D karakter. Wajib: idle, walk, sit, sit_type; lainnya opsional
+ * (tidak ada → klip terdekat, mis. sit_wave → sit). sit_down & stand_up = transisi sekali main
+ * saat tiba di kursi / beranjak dari kursi (tidak ada → langsung pindah).
+ */
+export type ModelClip = "idle" | "talk" | "walk" | "wave" | "sit" | "sit_alt" | "sit_alt2" | "sit_alt3" | "sit_type" | "sit_drink" | "sit_wave" | "sit_talk" | "sit_meeting" | "dance" | "dance_alt" | "dance_alt2" | "hip" | "confused" | "catwalk" | "dance_pop" | "dance_bubble" | "sit_down" | "stand_up";
+
+/** Model 3D karakter (GLB dari docs/kantor-karakter-kit). Tanpa ini: chibi dari bentuk dasar. */
+export type CharacterModel = {
+  /** Path di public/, mis. "/office/characters/angga.glb". */
+  url: string;
+  /** Tinggi di dunia (bawaan 2,3 — setara chibi). */
+  height?: number;
+  /** Nama klip di file bila berbeda dari nama klip Kantor. */
+  clips?: Partial<Record<ModelClip, string>>;
+  /** Potong klip ke [mulai, selesai] detik, mis. hanya bagian duduk dari "Walk_to_Sit". */
+  trim?: Partial<Record<ModelClip, [number, number]>>;
+  /** Klip yang diputar mundur (mis. stand_up dari klip stand-to-sit bila sit-to-stand tidak ada). */
+  reverse?: ModelClip[];
+  /** Pinjam klip dari file karakter lain (rig Mixamo sama), mis. walk basic bila file sendiri tidak punya. */
+  borrow?: Partial<Record<ModelClip, { url: string; clip: string }>>;
+  /** Kecepatan putar klip (1 = asli), mis. gaya jalan yang lebih lambat dari jalan karakter. */
+  speed?: Partial<Record<ModelClip, number>>;
+  /** Klip yang pinggulnya dikunci di tempat (tidak bergeser maju/mundur), mis. dance yang melangkah. */
+  inPlace?: ModelClip[];
+  /**
+   * Cara varian diputar bergantian (dance: dance/dance_alt/dance_alt2; sit: sit/sit_alt…sit_alt3).
+   * loop (bawaan) = berurutan, ganti tiap ±2 putaran (min. 8 dtk); chain = berurutan, klip berikutnya mulai
+   * tepat sebelum klip sekarang selesai (satu rangkaian, tidak dipotong jadi loop); shuffle = acak, tidak
+   * mengulang varian yang sama.
+   */
+  cycle?: Partial<Record<"dance" | "sit", "loop" | "chain" | "shuffle">>;
+  /** Semua duduk (meja, meeting, town hall, ngobrol dengan owner, kafe) memakai varian duduk meja. */
+  sitAnywhere?: boolean;
+};
+
 export type AgentLook = {
+  /** Model 3D; chibi di bawah tetap dipakai sebagai cadangan bila model gagal dimuat. */
+  model?: CharacterModel;
+  /** Foto wajah untuk avatar di panel (path di public/, mis. "/office/avatars/angga.png"). */
+  avatar?: string;
   skin: string;
   hair: string;
-  hairStyle: "short" | "side" | "long" | "bob" | "bun" | "ponytail";
+  /** spiky = rambut tebal bertekstur dengan poni jatuh (owner, mengikuti design sheet). */
+  hairStyle: "short" | "side" | "long" | "bob" | "bun" | "ponytail" | "spiky";
   shirt: string;
   pants: string;
   glasses?: boolean;
   suit?: boolean;
+  /**
+   * Wajah detail (design sheet): mata dengan iris warna `iris`, alis, telinga, hidung, mulut yang
+   * ikut ekspresi (senyum / fokus / tertawa) dan berkedip. Tanpa ini: wajah chibi sederhana.
+   */
+  face?: { iris: string; stubble?: boolean; mole?: boolean };
+  /** Lengan baju pendek (lengan bawah warna kulit). */
+  shortSleeves?: boolean;
+  /** Warna sepatu (bawaan gelap). */
+  shoes?: string;
   /** Barang khas di meja. */
-  prop?: "calendar" | "tripod" | "notebook" | "tablet" | "monitors" | "laptop";
+  prop?: "calendar" | "tripod" | "notebook" | "tablet" | "monitors" | "laptop" | "dual_monitor";
 };
 
 export type OfficeAgent = {
@@ -123,6 +177,8 @@ export type OfficeSession = {
   endsAt: string;
   capacity: number;
   booked: number;
+  /** Lapangan tempat sesi tampil di kantor: padel (kategori Padel Social / judul padel) atau tenis. */
+  sport: "tennis" | "padel";
 };
 
 export type OfficeData = {
@@ -132,7 +188,11 @@ export type OfficeData = {
   /** Waktu update status terakhir (routine Duet), null bila belum pernah. */
   updatedAt: string | null;
   /** Activity yang sedang berlangsung (mabar live) dan 3 sesi terdekat. */
+  /** Sesi tenis yang sedang berlangsung. */
   liveSession: OfficeSession | null;
+  /** Sesi padel yang sedang berlangsung. */
+  padelLiveSession: OfficeSession | null;
+  /** Sesi terdekat: maks. 3 tenis + 3 padel (bedakan lewat `sport`). */
   sessions: OfficeSession[];
   /** Link channel utama Claude Duet (untuk brief town hall). */
   mainChannelUrl: string | null;

@@ -158,7 +158,10 @@ async function loadLive(): Promise<LiveData | null> {
   return { agents, statuses, log, updatedAt, mainChannelUrl: setting?.main_channel_url ?? null, ownerMeeting };
 }
 
-async function loadSessions(): Promise<{ live: OfficeSession | null; upcoming: OfficeSession[] }> {
+/** Sesi padel: kategori "Padel Social" (slug social) atau judulnya menyebut padel. Selain itu tenis. */
+const sportOf = (s: { typeSlug: string; title: string }): OfficeSession["sport"] => (s.typeSlug === "social" || /padel/i.test(s.title) ? "padel" : "tennis");
+
+async function loadSessions(): Promise<{ live: OfficeSession | null; padelLive: OfficeSession | null; upcoming: OfficeSession[] }> {
   const d = await getDataset();
   // Mode demo memakai tanggal contoh tetap (DEMO_NOW) → geser ke jam sekarang supaya ada "sesi terdekat".
   const shift = d.live ? 0 : Date.now() - d.now.getTime();
@@ -171,15 +174,18 @@ async function loadSessions(): Promise<{ live: OfficeSession | null; upcoming: O
     endsAt: new Date(s.endsAt.getTime() + shift).toISOString(),
     capacity: s.capacity,
     booked: Math.min(d.filled(s.id), s.capacity),
+    sport: sportOf(s),
   });
   const playable = d.sessions.filter((s) => (s.status === "published" || s.status === "completed") && !s.tripId);
-  const live = playable.find((s) => s.startsAt.getTime() <= now && s.endsAt.getTime() > now) ?? null;
-  const upcoming = playable
+  const liveOf = (sport: OfficeSession["sport"]) => {
+    const s = playable.find((x) => sportOf(x) === sport && x.startsAt.getTime() <= now && x.endsAt.getTime() > now);
+    return s ? toSession(s) : null;
+  };
+  const soon = playable
     .filter((s) => s.status === "published" && s.startsAt.getTime() > now)
-    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
-    .slice(0, 3)
-    .map(toSession);
-  return { live: live ? toSession(live) : null, upcoming };
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  const upcoming = (["tennis", "padel"] as const).flatMap((sport) => soon.filter((s) => sportOf(s) === sport).slice(0, 3).map(toSession));
+  return { live: liveOf("tennis"), padelLive: liveOf("padel"), upcoming };
 }
 
 export async function getOfficeData(): Promise<OfficeData> {
@@ -192,7 +198,7 @@ export async function getOfficeData(): Promise<OfficeData> {
     }),
     loadSessions().catch((e) => {
       console.error("[Kantor] gagal membaca sesi tenis:", e);
-      return { live: null, upcoming: [] };
+      return { live: null, padelLive: null, upcoming: [] };
     }),
   ]);
   // Status contoh HANYA tanpa database (demo lokal). Di production tabel yang belum terisi (atau gagal dibaca)
@@ -206,6 +212,7 @@ export async function getOfficeData(): Promise<OfficeData> {
     log: demoData?.log ?? live?.log ?? [],
     updatedAt: demoData?.updatedAt ?? live?.updatedAt ?? null,
     liveSession: sessions.live,
+    padelLiveSession: sessions.padelLive,
     sessions: sessions.upcoming,
     mainChannelUrl: live?.mainChannelUrl ?? null,
     ownerMeeting: live?.ownerMeeting ?? null,

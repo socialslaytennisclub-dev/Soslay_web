@@ -7,8 +7,11 @@ import * as THREE from "three";
 import type { AgentLook, OfficeAgent, RoomId } from "@/lib/office/types";
 import { Building, COURT, COURT_LAMPS } from "./Building";
 import { Chibi, type Pose } from "./Chibi";
+import type { MiaState } from "./mia";
+import { MIA } from "@/lib/office/roster";
 import { GEO } from "./geometry";
-import { RECEPTIONIST_SEAT, ROOMS, ROOM_ORDER, rectCenter, type Place, type Rect } from "./layout";
+import { PartyFx } from "./PartyFx";
+import { PADEL, ROOMS, ROOM_ORDER, rectCenter, type Place, type Rect } from "./layout";
 import { BankContext, MaterialBank } from "./materials";
 import type { OfficeStore } from "./store";
 
@@ -21,16 +24,22 @@ export type SceneProps = {
   daylight: number;
   litRooms: Set<RoomId>;
   live: boolean;
-  receptionist: boolean;
+  /** Ada sesi padel berlangsung: pemain & lampu di lapangan padel. */
+  padelLive: boolean;
+  /** Mia (resepsionis): tempat & pose dari useMia, null sebelum jam halaman siap. */
+  mia: MiaState | null;
+  /** Dance party berjalan: town hall dihias lampu disco, lantai berkedip & confetti. */
+  party?: boolean;
+  /** Mode demo ?berdiri=…: karakter ini berdiri diam di lobi (bukan di tempatnya). */
+  standing?: string[];
   onSelect: (id: string) => void;
   onRoom: (id: RoomId) => void;
 };
 
 /** Arah kamera isometrik (dari titik fokus ke kamera). */
 const DIR = new THREE.Vector3(0.34, 0.92, 1).normalize();
-const WHOLE: Rect = { x0: -20.5, x1: 29.8, z0: -14.5, z1: 15 };
+const WHOLE: Rect = { x0: -32.5, x1: 32, z0: -21.5, z1: 15 };
 
-const RECEPTIONIST_LOOK: AgentLook = { skin: "#f2c7a3", hair: "#2b1d16", hairStyle: "bun", shirt: "#0d0f4f", pants: "#1d2038" };
 const PLAYER_LOOKS: AgentLook[] = [
   { skin: "#f0c29b", hair: "#1c1820", hairStyle: "short", shirt: "#ffffff", pants: "#0d0f4f" },
   { skin: "#f6cfac", hair: "#4a2c1d", hairStyle: "ponytail", shirt: "#d7ff00", pants: "#ffffff" },
@@ -67,7 +76,7 @@ function CameraRig({ focus }: { focus: RoomId | null }) {
   }, [focus]);
 
   useFrame((_, dt) => {
-    const zoom = Math.min(size.width / target.w, size.height / target.h) * (focus ? 1.12 : 1.1);
+    const zoom = Math.min(size.width / target.w, size.height / target.h) * (focus ? 1.12 : 1.0);
     if (!cur.current) cur.current = { c: target.center.clone(), zoom };
     const k = 1 - Math.exp(-dt * 3.2);
     cur.current.c.lerp(target.center, k);
@@ -120,7 +129,7 @@ function OverlaySync({ store, focus }: { store: OfficeStore; focus: RoomId | nul
   return null;
 }
 
-function Lights({ daylight, litRooms, courtLights }: { daylight: number; litRooms: Set<RoomId>; courtLights: boolean }) {
+function Lights({ daylight, litRooms, courtLights, padelLights }: { daylight: number; litRooms: Set<RoomId>; courtLights: boolean; padelLights: boolean }) {
   const { scene } = useThree();
   const sun = useRef<THREE.DirectionalLight>(null);
   const hemi = useRef<THREE.HemisphereLight>(null);
@@ -155,7 +164,9 @@ function Lights({ daylight, litRooms, courtLights }: { daylight: number; litRoom
       const want = litRooms.has(id) ? nightK * 3.2 : 0;
       l.intensity += (want - l.intensity) * Math.min(1, dt * 3);
     });
-    for (const l of courtRefs.current) if (l) l.intensity += ((courtLights ? nightK * 3.4 : 0) - l.intensity) * Math.min(1, dt * 3);
+    courtRefs.current.forEach((l, i) => {
+      if (l) l.intensity += (((i < 2 ? courtLights : padelLights) ? nightK * 3.4 : 0) - l.intensity) * Math.min(1, dt * 3);
+    });
   });
 
   return (
@@ -206,8 +217,36 @@ function Lights({ daylight, litRooms, courtLights }: { daylight: number; litRoom
           decay={0}
         />
       ))}
+      <pointLight
+        ref={(l) => {
+          courtRefs.current[2] = l;
+        }}
+        position={[PADEL.cx, 6, PADEL.cz]}
+        color="#fff6d8"
+        intensity={0}
+        distance={13}
+        decay={0}
+      />
     </>
   );
+}
+
+/** Bola padel: bolak-balik melintasi net (sumbu x), lebih rendah & cepat dari tenis. */
+function PadelBall() {
+  const ref = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    const m = ref.current;
+    if (!m) return;
+    const t = clock.elapsedTime / 0.7;
+    const leg = Math.floor(t);
+    const k = t - leg;
+    const xa = PADEL.cx + (leg % 2 === 0 ? -4.6 : 4.6);
+    const xb = PADEL.cx + (leg % 2 === 0 ? 4.6 : -4.6);
+    const za = PADEL.cz + (leg % 2 === 0 ? -1.6 : 1.6);
+    const zb = PADEL.cz + (leg % 2 === 0 ? 1.6 : -1.6);
+    m.position.set(xa + (xb - xa) * k, 0.8 + Math.sin(k * Math.PI) * 0.9, za + (zb - za) * k);
+  });
+  return <mesh ref={ref} geometry={GEO.sphere} scale={0.1} material={useMemo(() => new THREE.MeshStandardMaterial({ color: "#e8ff3a", emissive: "#a8c400", emissiveIntensity: 0.3 }), [])} castShadow />;
 }
 
 /** Bola rally di lapangan saat mabar berlangsung. */
@@ -231,37 +270,33 @@ function RallyBall() {
 }
 
 function Scene(props: SceneProps) {
-  const { agents, places, poses, focus, store, daylight, litRooms, live, receptionist, onSelect, onRoom } = props;
+  const { agents, places, poses, focus, store, daylight, litRooms, live, padelLive, mia, party, standing, onSelect, onRoom } = props;
   const bank = useMemo(() => new MaterialBank(), []);
   useEffect(() => () => bank.dispose(), [bank]);
   const courtLights = live && daylight < 0.6;
+  const padelLights = padelLive && daylight < 0.6;
 
   return (
     <BankContext.Provider value={bank}>
       <CameraRig focus={focus} />
       <Dimmer bank={bank} focus={focus} />
       <OverlaySync store={store} focus={focus} />
-      <Lights daylight={daylight} litRooms={litRooms} courtLights={courtLights} />
-      <Building agents={agents} onRoom={onRoom} courtLights={courtLights} />
+      <Lights daylight={daylight} litRooms={litRooms} courtLights={courtLights} padelLights={padelLights} />
+      <Building agents={agents} onRoom={onRoom} courtLights={courtLights} padelLights={padelLights} store={store} />
+      {party && <PartyFx />}
 
       {agents
         .filter((a) => a.active)
-        .map((a) => (
-          <Chibi key={a.id} id={a.id} look={a.look} place={places.get(a.id) ?? { kind: "out" }} pose={poses.get(a.id) ?? "still"} store={store} focus={focus} onSelect={onSelect} />
-        ))}
+        .map((a) => {
+          const k = standing?.indexOf(a.id) ?? -1;
+          // Demo: berdiri berjajar di lobi, menghadap kamera.
+          const fixed = k >= 0 ? { x: -9 + k * 1.4, z: 10.5, facing: 0.3 } : undefined;
+          return (
+            <Chibi key={a.id} id={a.id} look={a.look} place={places.get(a.id) ?? { kind: "out" }} pose={poses.get(a.id) ?? "still"} store={store} focus={focus} onSelect={onSelect} fixed={fixed} />
+          );
+        })}
 
-      {receptionist && (
-        <Chibi
-          id="resepsionis"
-          look={RECEPTIONIST_LOOK}
-          place={{ kind: "out" }}
-          pose="type"
-          store={store}
-          focus={focus}
-          fixed={{ x: RECEPTIONIST_SEAT[0], z: RECEPTIONIST_SEAT[1], facing: 0, sit: true }}
-          onSelect={onSelect}
-        />
-      )}
+      {mia && <Chibi id={MIA.id} look={MIA.look} place={mia.place} pose={mia.pose} store={store} focus={focus} onSelect={onSelect} />}
 
       {live && (
         <>
@@ -275,6 +310,21 @@ function Scene(props: SceneProps) {
           ))}
           <Chibi id="fotografer" look={PHOTOGRAPHER_LOOK} place={{ kind: "out" }} pose="photo" store={store} focus={focus} fixed={{ x: COURT.x0 - 1.3, z: COURT.cz + 2.5, facing: Math.PI / 2 }} />
           <RallyBall />
+        </>
+      )}
+
+      {padelLive && (
+        <>
+          {/* 2 lawan 2: tiap sisi satu di depan (dekat net) dan satu di belakang. */}
+          {[
+            { x: PADEL.cx - 5.6, z: PADEL.cz - 1.6, f: Math.PI / 2 },
+            { x: PADEL.cx - 2.6, z: PADEL.cz + 1.6, f: Math.PI / 2 },
+            { x: PADEL.cx + 5.6, z: PADEL.cz + 1.6, f: -Math.PI / 2 },
+            { x: PADEL.cx + 2.6, z: PADEL.cz - 1.6, f: -Math.PI / 2 },
+          ].map((p, i) => (
+            <Chibi key={`pd${i}`} id={`padel-${i}`} look={PLAYER_LOOKS[(i + 1) % PLAYER_LOOKS.length]} place={{ kind: "out" }} pose="rally" store={store} focus={focus} fixed={{ x: p.x, z: p.z, facing: p.f }} phase={i * 0.35} />
+          ))}
+          <PadelBall />
         </>
       )}
     </BankContext.Provider>
