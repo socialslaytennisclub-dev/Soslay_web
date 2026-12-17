@@ -11,6 +11,57 @@
   color: #1c1d2b;
 }
 
+/* Layar penuh: menutupi sidebar & header admin. */
+.moduleFull {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  height: 100dvh;
+  min-height: 0;
+  padding: 16px;
+  background: #f4f5fb;
+}
+
+/* Tombol kanan atas panggung: label on/off & layar penuh. */
+.stageTools {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 4;
+  display: flex;
+  gap: 8px;
+}
+
+.fullBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px;
+  border: 0;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.92);
+  box-shadow: 0 2px 8px rgb(20 22 60 / 0.08);
+  color: #2d3150;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Label lapangan padel: aksen terakota supaya beda dari label lapangan tenis. */
+.padelCard {
+  box-shadow: inset 3px 0 0 #c4673f, 0 3px 10px rgb(20 22 60 / 0.16);
+}
+
+.fullBtn:hover {
+  background: #fff;
+}
+
+.fullBtn:focus-visible {
+  outline: 2px solid #3d5bd9;
+  outline-offset: 2px;
+}
+
 /* ── Bar ruangan (tab di atas kantor, juga di desktop) ── */
 .rooms {
   grid-column: 1;
@@ -129,6 +180,9 @@
   position: absolute;
   top: 12px;
   left: 12px;
+  /* Sisakan ruang untuk 2 tombol ikon di kanan atas (2 × 36px + jarak). */
+  right: 104px;
+  width: fit-content;
   z-index: 3;
   display: flex;
   flex-wrap: wrap;
@@ -371,6 +425,10 @@
   color: #17845a;
 }
 
+.chip[data-tone="break"] {
+  color: #9a5b23;
+}
+
 .chip[data-tone="meeting"] {
   color: #6a4bd1;
 }
@@ -430,7 +488,8 @@
   color: #a0700a;
 }
 
-.bubble[data-tone="idle"] .bubbleLabel {
+.bubble[data-tone="idle"] .bubbleLabel,
+.bubble[data-tone="off"] .bubbleLabel {
   color: #6b7085;
 }
 
@@ -484,6 +543,17 @@
   font-weight: 700;
   box-shadow: 0 6px 18px rgb(42 85 214 / 0.35);
   cursor: pointer;
+}
+
+.gatherActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.partyButton {
+  background: linear-gradient(135deg, #d63ba0, #7b3fe0);
 }
 
 .gatherButton:disabled {
@@ -869,6 +939,14 @@
   overflow: visible;
 }
 
+.avatarPhoto {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
 .avatarShirt {
   position: absolute;
   bottom: 0;
@@ -960,6 +1038,21 @@
     font-size: 13px;
   }
 
+  .moduleFull {
+    height: 100dvh;
+    padding: 8px;
+    overflow-y: auto;
+  }
+
+  /* Di HP tombol cukup ikon, supaya tidak menabrak label "Kantor · …". */
+  .fullBtn {
+    padding: 8px;
+  }
+
+  .fullBtn span {
+    display: none;
+  }
+
   /* Seluruh lantai di layar kecil: label nama baru muncul setelah ruangan dibuka. */
   .overview .anchorBelow {
     display: none;
@@ -1009,6 +1102,7 @@
 .statusTag[data-tone="review"] { background: #e7f7ef; color: #17845a; }
 .statusTag[data-tone="blocked"] { background: #fff6e0; color: #a0700a; }
 .statusTag[data-tone="idle"],
+.statusTag[data-tone="off"],
 .statusTag[data-tone="inactive"],
 .statusTag[data-tone="away"] { background: #f1f2f6; color: #6b7085; }
 
@@ -1026,7 +1120,8 @@
 .nowCard[data-tone="waiting"] { border-left-color: #ef4444; background: #fffafa; }
 .nowCard[data-tone="review"] { border-left-color: #34c27a; background: #f8fdfa; }
 .nowCard[data-tone="blocked"] { border-left-color: #f5b82e; background: #fffdf6; }
-.nowCard[data-tone="idle"] { border-left-color: #c5c9d6; background: #fbfbfd; }
+.nowCard[data-tone="idle"],
+.nowCard[data-tone="off"] { border-left-color: #c5c9d6; background: #fbfbfd; }
 
 .nowHead {
   display: flex;
