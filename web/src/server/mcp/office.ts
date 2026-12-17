@@ -27,7 +27,7 @@ const FORBIDDEN: [RegExp, string][] = [
 const shortText = (max: number) => z.string().trim().min(1).max(max);
 
 const agentStatus = z.object({
-  agent: z.string().trim().min(1).describe("id pegawai di office_agents (ara, kira, dinan, cindy, sarah, angga, …). Tugas pribadi owner → sarah; tugas Social Slay Club → ara"),
+  agent: z.string().trim().min(1).describe("id pegawai di office_agents (ara, kira, dinan = Wanda, cindy, sarah, angga, …). Tugas pribadi owner → sarah; tugas Social Slay Club → ara"),
   status: z.enum(AGENT_STATUSES).optional().describe("waiting = nunggu kamu, review = siap dicek, working = kerja, blocked = terhambat, idle = santai, off = pulang (karakter keluar kantor, tidak di meja, sampai pergantian hari WIB). Kosongkan bila tidak berubah (mis. panggilan owner_chat saja)"),
   bubble: shortText(80).optional().describe('Satu kalimat umum, mis. "Nunggu kamu: rencana video" — tanpa nama klien, nominal, nomor HP, link. Kosongkan bila tidak berubah'),
   counts: z

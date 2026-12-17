@@ -65,8 +65,9 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     look: { skin: "#f0c29b", hair: "#4a2c1d", hairStyle: "bob", shirt: "#e07a4f", pants: "#3a3550", glasses: true, prop: "notebook" },
   },
   {
+    // id tetap "dinan" (dipakai office_status & routine); nama tampil sejak Des 2026: Wanda.
     id: "dinan",
-    name: "Dinan",
+    name: "Wanda",
     role: "PA NVG",
     roleShort: "PA NVG",
     room: "operasional",
