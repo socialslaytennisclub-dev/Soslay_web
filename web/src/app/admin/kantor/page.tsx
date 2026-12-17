@@ -19,12 +19,13 @@ function simStart(jam: unknown): number | null {
  * Modul Kantor: pegawai AI Slay Club sebagai karakter chibi 3D di kantor isometrik.
  * ?jam=HH:MM (WIB) & ?cepat=N → jam simulasi untuk mengetes adegan datang/pulang, lembur & malam.
  * Mode demo: ?ngobrol=ara,sarah (ngobrol sama owner) dan ?meeting=ara,sarah[&topik=...] (meeting dengan
- * owner; lebih dari 3 karakter → town hall), lama adegan ?demo_detik=N (bawaan 45).
+ * owner; lebih dari 3 karakter → town hall), ?pulang=ara (disuruh pulang: keluar kantor), lama adegan
+ * ?demo_detik=N (bawaan 45).
  */
 export default async function KantorPage({ searchParams }: PageProps<"/admin/kantor">) {
   const session = await getAdminSession();
   if (!canAccess(session, "overview")) notFound();
-  const { jam, cepat, ngobrol, meeting, topik, demo_detik } = await searchParams;
+  const { jam, cepat, ngobrol, meeting, topik, demo_detik, pulang } = await searchParams;
   const data = await getOfficeData();
 
   const start = simStart(jam);
@@ -40,6 +41,7 @@ export default async function KantorPage({ searchParams }: PageProps<"/admin/kan
   const demoScenes = {
     chat: ids(ngobrol),
     meeting: ids(meeting),
+    off: ids(pulang),
     topic: typeof topik === "string" && topik.trim() ? topik.trim().slice(0, 80) : null,
     seconds: Math.min(600, Math.max(10, Number(demo_detik) || 45)),
   };

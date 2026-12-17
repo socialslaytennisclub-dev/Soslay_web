@@ -430,7 +430,8 @@
   color: #a0700a;
 }
 
-.bubble[data-tone="idle"] .bubbleLabel {
+.bubble[data-tone="idle"] .bubbleLabel,
+.bubble[data-tone="off"] .bubbleLabel {
   color: #6b7085;
 }
 
@@ -1009,6 +1010,7 @@
 .statusTag[data-tone="review"] { background: #e7f7ef; color: #17845a; }
 .statusTag[data-tone="blocked"] { background: #fff6e0; color: #a0700a; }
 .statusTag[data-tone="idle"],
+.statusTag[data-tone="off"],
 .statusTag[data-tone="inactive"],
 .statusTag[data-tone="away"] { background: #f1f2f6; color: #6b7085; }
 
@@ -1026,7 +1028,8 @@
 .nowCard[data-tone="waiting"] { border-left-color: #ef4444; background: #fffafa; }
 .nowCard[data-tone="review"] { border-left-color: #34c27a; background: #f8fdfa; }
 .nowCard[data-tone="blocked"] { border-left-color: #f5b82e; background: #fffdf6; }
-.nowCard[data-tone="idle"] { border-left-color: #c5c9d6; background: #fbfbfd; }
+.nowCard[data-tone="idle"],
+.nowCard[data-tone="off"] { border-left-color: #c5c9d6; background: #fbfbfd; }
 
 .nowHead {
   display: flex;

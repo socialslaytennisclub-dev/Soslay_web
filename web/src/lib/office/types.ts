@@ -5,9 +5,11 @@
 
 export type RoomId = "lobi" | "owner" | "meeting" | "townhall" | "operasional" | "produk" | "development" | "lapangan";
 
-/** Status utama pegawai, urut prioritas (lihat rencana: nunggu kamu → siap dicek → kerja → terhambat → santai). */
-/** Urutan prioritas: yang menunggu owner paling atas. */
-export const AGENT_STATUSES = ["waiting", "review", "working", "blocked", "idle"] as const;
+/**
+ * Status utama pegawai, urut prioritas: yang menunggu owner paling atas (nunggu kamu → siap dicek →
+ * kerja → terhambat → santai). "off" = pulang: karakter keluar kantor sampai pergantian hari WIB.
+ */
+export const AGENT_STATUSES = ["waiting", "review", "working", "blocked", "idle", "off"] as const;
 export type AgentStatus = (typeof AGENT_STATUSES)[number];
 
 export const STATUS_LABEL: Record<AgentStatus | "inactive" | "away", string> = {
@@ -16,6 +18,7 @@ export const STATUS_LABEL: Record<AgentStatus | "inactive" | "away", string> = {
   working: "Kerja",
   blocked: "Terhambat",
   idle: "Santai",
+  off: "Pulang",
   inactive: "Belum aktif",
   away: "Sudah pulang",
 };
@@ -84,6 +87,16 @@ export type OwnerMeeting = { participants: string[]; topic: string | null; updat
 export const OWNER_MEETING_TTL_MIN = 30;
 /** Ruang meeting kecil: 4 kursi, satu untuk owner → maks. 3 karakter. Lebih dari itu pindah ke town hall. */
 export const SMALL_MEETING_MAX = 3;
+
+/** Nomor hari kalender WIB (UTC+7) dari waktu dalam milidetik. */
+export const wibDay = (ms: number) => Math.floor((ms + 7 * 3600_000) / 86_400_000);
+
+/**
+ * "Pulang" hanya berlaku di hari WIB saat dilaporkan. Laporan off dari hari sebelumnya dianggap santai
+ * (OFF_EXPIRED_BUBBLE), jadi karakter datang lagi seperti biasa sampai ada laporan baru.
+ */
+export const offExpired = (s: { status: string; updatedAt: string }, today: number) => s.status === "off" && wibDay(Date.parse(s.updatedAt)) !== today;
+export const OFF_EXPIRED_BUBBLE = "Belum ada laporan baru";
 
 /** Masih segar: diperbarui kurang dari ttlMin menit lalu (toleransi 1 menit jam yang sedikit di depan). */
 const fresh = (iso: string | null | undefined, nowMs: number, ttlMin: number) => {

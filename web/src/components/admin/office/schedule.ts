@@ -60,11 +60,13 @@ export type OvertimeReason = "waiting" | "activity";
 
 export function overtimeReason(index: number, minutes: number, status: OfficeAgentStatus | undefined): OvertimeReason | null {
   if (!(minutes >= leaveAt(index) || minutes < OVERTIME_UNTIL)) return null;
+  if (status?.status === "off") return null; // sudah disuruh pulang: tidak lembur
   if (waitsForOwner(status)) return "waiting";
   return status?.overtime ? "activity" : null;
 }
 
 export function isPresent(arrive: number, index: number, minutes: number, status: OfficeAgentStatus | undefined) {
+  if (status?.status === "off") return false; // pulang: keluar lewat lobi, tidak di meja
   if (minutes >= arrive && minutes < leaveAt(index)) return true;
   return overtimeReason(index, minutes, status) !== null;
 }

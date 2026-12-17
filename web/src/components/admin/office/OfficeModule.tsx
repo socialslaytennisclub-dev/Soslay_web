@@ -14,6 +14,7 @@ import {
   ExternalLink,
   Hourglass,
   LandPlot,
+  LogOut,
   MapPin,
   MessageCircle,
   Moon,
@@ -26,7 +27,7 @@ import {
 import dynamic from "next/dynamic";
 import { Component, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
-import { STATUS_LABEL, SMALL_MEETING_MAX, ownerChatActive, ownerMeetingActive, type AgentStatus, type OfficeAgent, type OfficeAgentStatus, type OfficeData, type OfficeSession, type RoomId } from "@/lib/office/types";
+import { OFF_EXPIRED_BUBBLE, STATUS_LABEL, SMALL_MEETING_MAX, offExpired, ownerChatActive, ownerMeetingActive, wibDay, type AgentStatus, type OfficeAgent, type OfficeAgentStatus, type OfficeData, type OfficeSession, type RoomId } from "@/lib/office/types";
 import type { Pose } from "./Chibi";
 import { DESKS, MEETING_CENTER, ROOMS, ROOM_ORDER, TOWNHALL_STAGE, rectCenter, type Place } from "./layout";
 import { daylight, overtimeReasons, presentAgents, receptionistPresent, scheduledArrival, waitsForOwner, wibClock, wibMinutes, type OvertimeReason } from "./schedule";
@@ -108,8 +109,10 @@ const ROOM_ICON: Record<RoomId | "kantor", LucideIcon> = {
   lapangan: LandPlot,
 };
 
-const POSE_OF: Record<AgentStatus, Pose> = { working: "type", idle: "coffee", waiting: "wave", review: "still", blocked: "still" };
-const STATUS_ICON: Record<AgentStatus, LucideIcon> = { waiting: CircleAlert, review: Check, working: Briefcase, blocked: Hourglass, idle: Coffee };
+/** Urutan tampil status di daftar & ringkasan ruangan (terhambat sebelum kerja, pulang paling bawah). */
+const STATUS_ORDER: AgentStatus[] = ["waiting", "review", "blocked", "working", "idle", "off"];
+const POSE_OF: Record<AgentStatus, Pose> = { working: "type", idle: "coffee", waiting: "wave", review: "still", blocked: "still", off: "still" };
+const STATUS_ICON: Record<AgentStatus, LucideIcon> = { waiting: CircleAlert, review: Check, working: Briefcase, blocked: Hourglass, idle: Coffee, off: LogOut };
 const MEETING_MS = 25_000;
 const STALE_MS = 4 * 3600_000;
 
@@ -143,7 +146,7 @@ function useClock(sim: Sim, everyMs: number) {
 }
 
 /** Mode demo: ?ngobrol=ara,sarah dan/atau ?meeting=ara,sarah (&demo_detik=N) — mulai 2 detik setelah halaman siap. */
-export type DemoScenes = { chat: string[]; meeting: string[]; topic: string | null; seconds: number };
+export type DemoScenes = { chat: string[]; meeting: string[]; off?: string[]; topic: string | null; seconds: number };
 
 /** Meeting dengan owner yang sedang berjalan: peserta (tanpa owner), topik, dan ruangannya. */
 type ActiveMeeting = { ids: string[]; topic: string | null; big: boolean; ownerId: string | null };
@@ -202,12 +205,21 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
     };
   }, [initial]);
 
-  const statuses = useMemo(() => new Map(data.statuses.map((s) => [s.agentId, s])), [data.statuses]);
+  // "Pulang" berlaku sampai pergantian hari WIB (lihat offExpired). Demo ?pulang=…: off selama adegan demo.
+  const today = ready ? wibDay(now) : null;
+  const statuses = useMemo(() => {
+    const effective = (s: OfficeAgentStatus): OfficeAgentStatus => {
+      if (demoOn && demoScenes?.off?.includes(s.agentId)) return { ...s, status: "off", bubble: "Pulang lebih awal" };
+      if (today !== null && offExpired(s, today)) return { ...s, status: "idle", bubble: OFF_EXPIRED_BUBBLE };
+      return s;
+    };
+    return new Map(data.statuses.map((s) => [s.agentId, effective(s)]));
+  }, [data.statuses, today, demoOn, demoScenes]);
   const agentById = useMemo(() => new Map(data.agents.map((a) => [a.id, a])), [data.agents]);
   const minutes = ready ? wibMinutes(now) : 12 * 60;
 
   // Adegan demo (hanya di mode demo): ngobrol / meeting dengan owner selama demoScenes.seconds detik.
-  const demoActive = Boolean(data.demo && demoScenes && (demoScenes.chat.length || demoScenes.meeting.length));
+  const demoActive = Boolean(data.demo && demoScenes && (demoScenes.chat.length || demoScenes.meeting.length || demoScenes.off?.length));
   useEffect(() => {
     if (!ready || !demoActive || !demoScenes) return;
     const on = setTimeout(() => setDemoOn(true), 2000);
@@ -681,9 +693,12 @@ type InspectorProps = {
   ownerMeet: ActiveMeeting | null;
 };
 
-function locationText(agent: OfficeAgent, place: Place | undefined, minutes: number) {
+/** Keterangan pegawai yang tidak ada di kantor: disuruh pulang, belum datang, atau sudah pulang. */
+const awayText = (s: OfficeAgentStatus | undefined, minutes: number) => (s?.status === "off" ? STATUS_LABEL.off : minutes < 12 * 60 ? "Belum datang" : STATUS_LABEL.away);
+
+function locationText(agent: OfficeAgent, place: Place | undefined, minutes: number, s: OfficeAgentStatus | undefined) {
   if (!agent.active) return `${ROOMS[agent.room].label} · meja kosong`;
-  if (!place || place.kind === "out") return minutes < 12 * 60 ? "Belum datang" : "Sudah pulang";
+  if (!place || place.kind === "out") return awayText(s, minutes);
   if (place.kind === "meeting") return "Pojok meeting kecil";
   if (place.kind === "townhall") return "Town hall";
   if (place.kind === "ownerchat") return "Ruang owner · di meja owner";
@@ -790,7 +805,7 @@ function Inspector({ data, selected, focus, statuses, agentById, places, live, p
               <MapPin size={14} aria-hidden /> Lokasi
             </dt>
             <dd>
-              {locationText(agent, places.get(agent.id), minutes)}
+              {locationText(agent, places.get(agent.id), minutes, s)}
               {away && s?.status === "waiting" ? " · tugasnya tetap menunggu jawabanmu" : ""}
             </dd>
           </div>
@@ -977,7 +992,7 @@ function NowCard({ status: s, away, beforeWork, arrive }: { status: OfficeAgentS
           <Users size={13} aria-hidden /> Meeting: {s.meeting.reason}
         </p>
       )}
-      {away && <p className={styles.nowNote}>{beforeWork ? `Belum datang — sampai kantor sekitar ${arrive !== null && arrive < 9 * 60 ? fmtMinutes(arrive) : "08.30"} WIB` : "Sudah pulang — lanjut besok pagi"}</p>}
+      {away && <p className={styles.nowNote}>{s.status === "off" ? "Pulang — datang lagi besok pagi" : beforeWork ? `Belum datang — sampai kantor sekitar ${arrive !== null && arrive < 9 * 60 ? fmtMinutes(arrive) : "08.30"} WIB` : "Sudah pulang — lanjut besok pagi"}</p>}
     </div>
   );
 }
@@ -1049,7 +1064,7 @@ function History({ log, today }: { log: { at: string; status: AgentStatus; bubbl
 function RoomSummary({ agents, statuses, present }: { agents: OfficeAgent[]; statuses: Map<string, OfficeAgentStatus>; present: Set<string> }) {
   const here = agents.filter((a) => a.active && present.has(a.id));
   if (!here.length) return null;
-  const order: AgentStatus[] = ["waiting", "review", "blocked", "working", "idle"];
+  const order = STATUS_ORDER;
   const n = new Map<AgentStatus, number>();
   for (const a of here) {
     const st = statuses.get(a.id)?.status ?? "idle";
@@ -1084,7 +1099,7 @@ function AgentList({
   activity?: Map<string, Activity>;
 }) {
   if (!agents.length) return <p className={styles.muted}>Belum ada pegawai di ruangan ini.</p>;
-  const rank = (a: OfficeAgent) => (!a.active ? 9 : !present.has(a.id) ? 8 : ["waiting", "review", "blocked", "working", "idle"].indexOf(statuses.get(a.id)?.status ?? "idle"));
+  const rank = (a: OfficeAgent) => (!a.active ? 9 : !present.has(a.id) ? 8 : STATUS_ORDER.indexOf(statuses.get(a.id)?.status ?? "idle"));
   const sorted = [...agents].sort((x, y) => rank(x) - rank(y));
   return (
     <ul className={styles.agentList}>
@@ -1103,7 +1118,7 @@ function AgentList({
                     {a.name} · {a.roleShort}
                   </strong>
                   <span className={styles.statusTag} data-tone={tone}>
-                    {!a.active ? STATUS_LABEL.inactive : !here ? (minutes < 12 * 60 ? "Belum datang" : STATUS_LABEL.away) : STATUS_LABEL[s?.status ?? "idle"]}
+                    {!a.active ? STATUS_LABEL.inactive : !here ? awayText(s, minutes) : STATUS_LABEL[s?.status ?? "idle"]}
                   </span>
                 </span>
                 {activity?.get(a.id) && (
