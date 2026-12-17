@@ -92,6 +92,8 @@ function webglAvailable() {
   }
   return webglCache;
 }
+/** Jeda ambil status terbaru (ms). */
+const POLL_MS = 10_000;
 const noSubscribe = () => () => {};
 
 const ROOM_ICON: Record<RoomId | "kantor", LucideIcon> = {
@@ -161,14 +163,44 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
   const played = useRef(new Set<string>());
   const [demoOn, setDemoOn] = useState(false);
 
-  // Data berkala (status hanya berubah tiap 3 jam; sesi tenis dibaca langsung dari activity).
+  // Status terbaru tiap POLL_MS selama tab terlihat (karakter pindah tanpa refresh), langsung saat tab dibuka lagi.
+  const [sessionExpired, setSessionExpired] = useState(false);
   useEffect(() => {
-    const id = setInterval(async () => {
-      const res = await fetch("/api/admin/office", { cache: "no-store" }).catch(() => null);
-      if (res?.ok) await res.json().then(setData, () => null);
-    }, 60_000);
-    return () => clearInterval(id);
-  }, []);
+    let busy = false;
+    let stopped = false;
+    // Pembanding tanpa generatedAt (selalu baru): data hanya diganti bila isinya berubah.
+    const key = (d: OfficeData) => JSON.stringify({ ...d, generatedAt: null });
+    let last = key(initial);
+    const load = async () => {
+      if (busy || stopped || document.hidden) return;
+      busy = true;
+      try {
+        const res = await fetch("/api/admin/office", { cache: "no-store" });
+        if (res.status === 401) {
+          stopped = true;
+          setSessionExpired(true);
+          return;
+        }
+        if (!res.ok) return;
+        const next = (await res.json()) as OfficeData;
+        if (!stopped && key(next) !== last) {
+          last = key(next);
+          setData(next);
+        }
+      } catch {
+        // Jaringan putus sebentar: coba lagi di putaran berikutnya.
+      } finally {
+        busy = false;
+      }
+    };
+    const id = setInterval(load, POLL_MS);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      stopped = true;
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, [initial]);
 
   const statuses = useMemo(() => new Map(data.statuses.map((s) => [s.agentId, s])), [data.statuses]);
   const agentById = useMemo(() => new Map(data.agents.map((a) => [a.id, a])), [data.agents]);
@@ -378,6 +410,11 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
           ) : (
             <>
               <span>{data.updatedAt ? `· Diperbarui ${fmtTime(data.updatedAt)} WIB` : "· Belum ada laporan"}</span>
+              {sessionExpired && (
+                <span className={styles.expired} role="status">
+                  · Sesi admin habis — muat ulang halaman untuk status terbaru
+                </span>
+              )}
               {/* Jumlah baru dihitung setelah jam browser siap — sebelum itu jangan tampilkan "0 karakter". */}
               {ready && <span>· {presentCount} karakter</span>}
             </>

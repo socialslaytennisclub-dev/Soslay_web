@@ -94,9 +94,11 @@ const fresh = (iso: string | null | undefined, nowMs: number, ttlMin: number) =>
 export const ownerMeetingActive = (m: OwnerMeeting | null | undefined, nowMs: number) => Boolean(m?.participants.length) && fresh(m?.updatedAt, nowMs, OWNER_MEETING_TTL_MIN);
 
 /** Obrolan dengan owner dianggap selesai bila tidak diperbarui selama ini (menit). */
-export const OWNER_CHAT_TTL_MIN = 15;
+export const OWNER_CHAT_TTL_MIN = 5;
+/** Agent memperbarui owner_chat paling lama tiap sekian menit (di bawah TTL supaya tidak putus). */
+export const OWNER_CHAT_REFRESH_MIN = 3;
 
-export const ownerChatActive = (s: OfficeAgentStatus | undefined, nowMs: number) => fresh(s?.ownerChatAt, nowMs, OWNER_CHAT_TTL_MIN);
+export const ownerChatActive = (s: Pick<OfficeAgentStatus, "ownerChatAt"> | undefined, nowMs: number) => fresh(s?.ownerChatAt, nowMs, OWNER_CHAT_TTL_MIN);
 
 export type OfficeLogEntry = { agentId: string; at: string; status: AgentStatus; bubble: string };
 
