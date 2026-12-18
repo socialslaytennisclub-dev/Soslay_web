@@ -62,6 +62,11 @@ export type CharacterModel = {
   cycle?: Partial<Record<"dance" | "sit", "loop" | "chain" | "shuffle">>;
   /** Semua duduk (meja, meeting, town hall, ngobrol dengan owner, kafe) memakai varian duduk meja. */
   sitAnywhere?: boolean;
+  /**
+   * Perbesar kepala (tulang Head) supaya proporsinya chibi seperti karakter lain, mis. 1,3 = kepala 30% lebih
+   * besar. `height` tetap tinggi total (badan menyesuaikan).
+   */
+  headScale?: number;
 };
 
 export type AgentLook = {
@@ -88,7 +93,12 @@ export type AgentLook = {
   shoes?: string;
   /** Barang khas di meja. */
   prop?: "calendar" | "tripod" | "notebook" | "tablet" | "monitors" | "laptop" | "dual_monitor";
+  /** Barang tambahan di meja (di samping prop utama). */
+  extras?: DeskExtra[];
 };
+
+/** camera = kamera mirrorless; editor = monitor timeline video + headphone; coffee = cangkir kopi; tumbler = tumbler kopi hijau-putih; album = album foto. */
+export type DeskExtra = "camera" | "editor" | "coffee" | "tumbler" | "album";
 
 export type OfficeAgent = {
   id: string;

@@ -155,6 +155,9 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       avatar: "/office/avatars/wanda.png",
       model: {
         url: "/office/characters/wanda.glb",
+        // Kepala & rambut besar dibanding badan (proporsi chibi): diperkecil dari bawaan 2,3 supaya kepalanya
+        // tampak seukuran pegawai perempuan lain.
+        height: 2.1,
         // Berdiri = Listening_Gesture; duduk di meja = Chair_Sit_Idle_F; meeting & town hall = Sit_Thumbs_Up_Right; pesta = Hip_Hop_Dance_4.
         clips: {
           idle: "Listening_Gesture",
@@ -245,10 +248,11 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       shoes: "#f5f5f5",
       glasses: true,
       prop: "tripod",
+      extras: ["editor"],
     },
   },
   {
-    // Menggantikan Dito (belum pernah aktif) di mejanya. Karakter chibi bawaan dulu (belum ada GLB).
+    // Menggantikan Dito (belum pernah aktif) di mejanya.
     id: "dinda",
     name: "Dinda",
     role: "Partnership",
@@ -257,7 +261,39 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     channels: ["dinda-partnership"],
     channelUrl: "https://claude.ai/messages/chan_01PqDyNej9rfW3oan2BVhDPh",
     active: true,
-    look: { skin: "#f3cba8", hair: "#3a2219", hairStyle: "ponytail", shirt: "#c9707a", pants: "#2b2f3f", prop: "calendar" },
+    look: {
+      skin: "#f3cba8",
+      hair: "#3a2219",
+      hairStyle: "ponytail",
+      shirt: "#c9707a",
+      pants: "#2b2f3f",
+      prop: "calendar",
+      avatar: "/office/avatars/dinda.png",
+      model: {
+        url: "/office/characters/dinda.glb",
+        // Model berkepala kecil (proporsi realistis): kepala diperbesar supaya sama chibi-nya dengan pegawai lain.
+        headScale: 1.4,
+        height: 2.7,
+        // Blazer hitam + boots putih. Diam = Idle_7; jalan = Walking_Woman; bicara = Stand_Talking_Angry;
+        // pesta = Love_You_Pop_Dance. Duduk = Sit_Cross_Legged & Sit_Cheer_with_Left_Hand bergantian.
+        // File tidak punya transisi duduk: pinjam dari Kira (seperti Angga).
+        clips: {
+          idle: "Idle_7",
+          walk: "Walking_Woman",
+          talk: "Stand_Talking_Angry",
+          dance: "Love_You_Pop_Dance",
+          sit: "Sit_Cross_Legged",
+          sit_alt: "Sit_Cheer_with_Left_Hand",
+        },
+        borrow: {
+          sit_down: { url: "/office/characters/kira.glb", clip: "Sit_to_standTransition_Female_2" },
+          stand_up: { url: "/office/characters/kira.glb", clip: "Sit_to_standTransition_Female_2" },
+        },
+        trim: { sit_down: [0.75, 1.8], stand_up: [0.75, 1.8] },
+        reverse: ["sit_down"],
+        sitAnywhere: true,
+      },
+    },
   },
   {
     id: "raka",
@@ -268,10 +304,46 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     channels: ["raka-marketing-lead"],
     channelUrl: "https://claude.ai/messages/chan_01HXC9rSQygcUN4xGWrgPPpw",
     active: true,
-    look: { skin: "#dba67c", hair: "#1b1716", hairStyle: "side", shirt: "#3b3b46", pants: "#22242e", prop: "monitors" },
+    look: {
+      skin: "#dba67c",
+      hair: "#1b1716",
+      hairStyle: "side",
+      shirt: "#3b3b46",
+      pants: "#22242e",
+      prop: "monitors",
+      avatar: "/office/avatars/raka.png",
+      model: {
+        url: "/office/characters/raka.glb",
+        // Model berkepala kecil (proporsi realistis): kepala diperbesar supaya sama chibi-nya dengan pegawai lain.
+        headScale: 1.4,
+        height: 2.7,
+        // Blazer houndstooth. Diam = Idle; bicara = Talk_Passionately; pesta = Joyful_Dance_with_Hand_Sway.
+        // Duduk di mana pun = 4 varian bergantian acak: Sit_Cheer_with_Left_Hand (file sendiri, satu-satunya
+        // klip duduknya) + Sit_and_Drink (Andy), Sit_Typing (Sarah), Sit_focus (Kira).
+        // File tidak punya transisi duduk: pinjam dari Kira (seperti Angga).
+        clips: {
+          idle: "Idle",
+          walk: "Walking",
+          talk: "Talk_Passionately",
+          dance: "Joyful_Dance_with_Hand_Sway",
+          sit: "Sit_Cheer_with_Left_Hand",
+        },
+        borrow: {
+          sit_alt: { url: "/office/characters/andy.glb", clip: "Sit_and_Drink" },
+          sit_alt2: { url: "/office/characters/sarah.glb", clip: "Sit_Typing___status_Kerja" },
+          sit_alt3: { url: "/office/characters/kira.glb", clip: "Sit_focus" },
+          sit_down: { url: "/office/characters/kira.glb", clip: "Sit_to_standTransition_Female_2" },
+          stand_up: { url: "/office/characters/kira.glb", clip: "Sit_to_standTransition_Female_2" },
+        },
+        trim: { sit_down: [0.75, 1.8], stand_up: [0.75, 1.8] },
+        reverse: ["sit_down"],
+        sitAnywhere: true,
+        cycle: { sit: "shuffle" },
+      },
+    },
   },
   {
-    // Di meja bekas Ara (Ara pindah ke ruang owner). Karakter chibi bawaan dulu (belum ada GLB).
+    // Di meja bekas Ara (Ara pindah ke ruang owner).
     id: "luna",
     name: "Luna",
     role: "Photo Editor",
@@ -280,7 +352,38 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     channels: ["luna-photo-editor"],
     channelUrl: "https://claude.ai/messages/chan_012X5qT41oXxpbSbGEjApyLX",
     active: true,
-    look: { skin: "#f6d3b6", hair: "#2b1d18", hairStyle: "bob", shirt: "#2f5d73", pants: "#1f2229", glasses: true, prop: "laptop" },
+    look: {
+      skin: "#f6d3b6",
+      hair: "#2b1d18",
+      hairStyle: "bob",
+      shirt: "#2f5d73",
+      pants: "#1f2229",
+      glasses: true,
+      prop: "laptop",
+      extras: ["camera"],
+      avatar: "/office/avatars/luna.png",
+      model: {
+        url: "/office/characters/luna.glb",
+        // Model berkepala kecil (proporsi realistis): kepala diperbesar supaya sama chibi-nya dengan pegawai lain.
+        headScale: 1.35,
+        height: 2.7,
+        // Setelan olahraga pink + headphone. Diam = air_squat (permintaan owner: squat terus);
+        // bicara = Talk_with_Left_Hand_on_Hip; pesta = Hip_Hop_Dance_4. Duduk di mana pun = duduk santai
+        // perempuan (Chair_Sit_Idle_F, pinjam dari Cindy). Transisi duduk dari file sendiri (seperti Kira).
+        clips: {
+          idle: "air_squat",
+          walk: "Walking",
+          talk: "Talk_with_Left_Hand_on_Hip",
+          dance: "Hip_Hop_Dance_4",
+          sit_down: "Sit_to_standTransition_Female_2",
+          stand_up: "Sit_to_standTransition_Female_2",
+        },
+        borrow: { sit: { url: "/office/characters/cindy.glb", clip: "Chair_Sit_Idle_F" } },
+        trim: { sit_down: [0.75, 1.8], stand_up: [0.75, 1.8] },
+        reverse: ["sit_down"],
+        sitAnywhere: true,
+      },
+    },
   },
   {
     id: "nadia",
@@ -295,6 +398,8 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       avatar: "/office/avatars/nadia.png",
       model: {
         url: "/office/characters/nadia.glb",
+        // Model berkepala kecil (proporsi realistis): kepala diperbesar supaya sama chibi-nya dengan pegawai lain.
+        headScale: 1.4,
         // Kaki panjang & ramping (seperti Putri) → tinggi sama.
         height: 2.75,
         // Duduk di mana pun (meja, meeting, town hall, owner, kafe) = 4 varian bergantian acak: 2 dari file sendiri
@@ -328,6 +433,7 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       pants: "#1e1e22",
       shoes: "#111111",
       prop: "laptop",
+      extras: ["album"],
     },
   },
   {
@@ -437,6 +543,7 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     ],
     look: {
       avatar: "/office/avatars/arif.png",
+      extras: ["coffee"],
       model: {
         url: "/office/characters/arif.glb",
         // Proporsi mirip Angga (kepala besar) → tinggi sama.
@@ -479,6 +586,8 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       avatar: "/office/avatars/putri.png",
       model: {
         url: "/office/characters/putri.glb",
+        // Model berkepala kecil (proporsi realistis): kepala diperbesar supaya sama chibi-nya dengan pegawai lain.
+        headScale: 1.35,
         // Kaki panjang & ramping (seperti Mia) → tinggi disamakan.
         height: 2.75,
         // Diam = Hand_on_Hip_Gesture; bicara = Talk_with_Left_Hand_on_Hip; jalan = Walking_Woman; pesta = Pop_Dance_LSA2.
@@ -508,6 +617,7 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       shoes: "#1a1a1a",
       glasses: true,
       prop: "laptop",
+      extras: ["tumbler"],
     },
   },
 ];
@@ -534,7 +644,7 @@ export const MIA = {
       url: "/office/characters/mia.glb",
       // Proporsi Mia lebih ramping (kepala ±0,61 dari tinggi model, Ara/Sarah ±0,74): diperbesar ±20% supaya
       // kepala & badannya tampak seukuran Angga, Ara & Sarah (bawaan 2,3).
-      height: 2.75,
+      height: 2.5,
       clips: {
         idle: "Idle_15",
         walk: "Walking",

@@ -3,7 +3,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useState, type ReactNode } from "react";
 import * as THREE from "three";
-import type { AgentLook, OfficeAgent, RoomId } from "@/lib/office/types";
+import type { AgentLook, DeskExtra, OfficeAgent, RoomId } from "@/lib/office/types";
 import { GEO } from "./geometry";
 import { CAFE_SEATS, CAFE_TABLES, DESKS, FUN_DOOR, PADEL, PRODUK_DOOR, FUN_SEATS, FUN_SOFAS, MEETING_CENTER, MEETING_CHAIRS, OWNER_GUEST_CHAIRS, ROOMS, TOWNHALL_CHAIRS, cafeSeat, deskSeat, meetingSeat, placeFacing, type Desk, type Rect } from "./layout";
 import { ScopeContext, useMat } from "./materials";
@@ -82,34 +82,49 @@ function SolidWall({ seg, h = 3, open }: { seg: Seg; h?: number; open?: "start" 
   );
 }
 
-function GlassWall({ seg, h = 1.45, base = 0.12, sill = true }: { seg: Seg; h?: number; base?: number; sill?: boolean }) {
+function GlassWall({ seg, h = 1.45, base = 0.12, sill = true, open }: { seg: Seg; h?: number; base?: number; sill?: boolean; open?: "start" | "end" | "both" }) {
   const [x0, z0, x1, z1] = seg;
   const horiz = z0 === z1;
   const len = Math.abs(horiz ? x1 - x0 : z1 - z0);
-  const cx = (x0 + x1) / 2;
-  const cz = (z0 + z1) / 2;
-  // Plint & list atas sedikit lebih panjang dari kaca supaya pojok antar dinding kaca tertutup rapat.
-  const size = (w: number, hh: number, extra = 0.08): V3 => (horiz ? [len + extra, hh, w] : [w, hh, len + extra]);
+  // Plint & list atas sedikit lebih panjang dari kaca supaya pojok antar dinding kaca tertutup rapat — kecuali
+  // ujung `open` yang menyambung lurus dengan dinding lain (tumpukan sebidang berkedip). Bagian arah z sedikit
+  // lebih tebal & tinggi (seperti SolidWall), jadi di pojok siku permukaannya tidak pernah persis sebidang.
+  const e = horiz ? 0 : 0.004;
+  const a = open === "start" || open === "both" ? 0 : 0.04;
+  const b = open === "end" || open === "both" ? 0 : 0.04;
+  const dir = Math.sign(horiz ? x1 - x0 : z1 - z0) || 1;
+  const shift = (dir * (b - a)) / 2;
+  const cx = (x0 + x1) / 2 + (horiz ? shift : 0);
+  const cz = (z0 + z1) / 2 + (horiz ? 0 : shift);
+  const size = (w: number, hh: number, extra = a + b): V3 => (horiz ? [len + extra, hh, w] : [w, hh, len + extra]);
+  const pane: V3 = horiz ? [len, h, 0.05] : [0.05, h, len];
   return (
     <>
-      {sill && <Box p={[cx, base / 2, cz]} s={size(0.16, base)} c={C.offWhite} />}
-      <Box p={[cx, base + h / 2, cz]} s={size(0.05, h, 0)} c={C.glass} o={{ opacity: 0.3, roughness: 0.1 }} cast={false} />
-      <Box p={[cx, base + h + 0.03, cz]} s={size(0.08, 0.06)} c={C.offWhite} cast={false} />
+      {sill && <Box p={[cx, (base + e) / 2, cz]} s={size(0.16 + e, base + e)} c={C.offWhite} />}
+      <Box p={[(x0 + x1) / 2, base + h / 2, (z0 + z1) / 2]} s={pane} c={C.glass} o={{ opacity: 0.3, roughness: 0.1 }} cast={false} />
+      <Box p={[cx, base + h + 0.03, cz]} s={size(0.08 + e, 0.06 + e)} c={C.offWhite} cast={false} />
     </>
   );
 }
 
 /** Dinding rendah depan/kanan: pagar putih + kaca, supaya isi ruangan tetap terlihat. */
-function LowWall({ seg }: { seg: Seg }) {
+function LowWall({ seg, open }: { seg: Seg; open?: "start" | "end" | "both" }) {
   const [x0, z0, x1, z1] = seg;
   const horiz = z0 === z1;
-  const len = Math.abs(horiz ? x1 - x0 : z1 - z0);
+  // Dipanjangkan setengah tebal di tiap ujung (seperti SolidWall) supaya pojok tidak bolong — kecuali ujung `open`
+  // yang menyambung lurus dengan pagar lain. Arah z sedikit lebih tebal & tinggi supaya pojok siku tidak berkedip.
+  const e = horiz ? 0 : 0.004;
+  const a = open === "start" || open === "both" ? 0 : 0.14;
+  const b = open === "end" || open === "both" ? 0 : 0.14;
+  const dir = Math.sign(horiz ? x1 - x0 : z1 - z0) || 1;
+  const len = Math.abs(horiz ? x1 - x0 : z1 - z0) + a + b;
+  const mid = ((horiz ? x0 + x1 : z0 + z1) + dir * (b - a)) / 2;
+  const hh = 0.7 + e;
   return (
     <>
-      {/* Dipanjangkan setebal dinding di kedua ujung (seperti SolidWall) supaya pojok tidak bolong. */}
-      <Box p={[(x0 + x1) / 2, 0.35, (z0 + z1) / 2]} s={horiz ? [len + 0.28, 0.7, 0.28] : [0.28, 0.7, len + 0.28]} c={C.white} />
+      <Box p={horiz ? [mid, hh / 2, z0] : [x0, hh / 2, mid]} s={horiz ? [len, hh, 0.28 + e] : [0.28 + e, hh, len]} c={C.white} />
       {/* Tanpa plint kaca: plint itu dulu bertumpuk persis di atas pagar putih dan berkedip. */}
-      <GlassWall seg={seg} h={0.9} base={0.7} sill={false} />
+      <GlassWall seg={seg} h={0.9} base={0.7} sill={false} open={open} />
     </>
   );
 }
@@ -228,6 +243,44 @@ function OfficeChair({ p, facing = 0, c = C.chair, seat = 0.46 }: { p: [number, 
   );
 }
 
+/**
+ * Papan sticky note di dinding (papan gabus berbingkai, kolom-kolom kanban dengan kertas tempel warna-warni).
+ * `p` = titik tengah papan di depan permukaan dinding; papan menghadap +z sebelum diputar `rot`.
+ */
+function StickyBoard({ p, w = 2.2, h = 1.2, rot = 0, seed = 0 }: { p: [number, number]; w?: number; h?: number; rot?: number; seed?: number }) {
+  const [x, z] = p;
+  const notes = ["#ffe66d", "#ffb3c7", "#9be7ff", "#b8f2a0", "#ffc97a"];
+  const cols = Math.max(3, Math.round(w / 0.55));
+  const colW = (w - 0.2) / cols;
+  const y0 = 1.55;
+  return (
+    <group position={[x, 0, z]} rotation={[0, rot, 0]}>
+      <Box p={[0, y0, 0]} s={[w + 0.1, h + 0.1, 0.04]} c="#8a6a4a" cast={false} />
+      <Box p={[0, y0, 0.025]} s={[w, h, 0.02]} c="#c9a479" cast={false} />
+      {Array.from({ length: cols }, (_, ci) => {
+        const cx = -w / 2 + 0.1 + colW * (ci + 0.5);
+        const count = 2 + ((ci * 7 + seed * 3) % 3);
+        return (
+          <group key={ci}>
+            {/* Judul kolom */}
+            <Box p={[cx, y0 + h / 2 - 0.1, 0.04]} s={[colW * 0.8, 0.06, 0.005]} c="#ffffff" cast={false} />
+            {Array.from({ length: count }, (_, ni) => (
+              <Box
+                key={ni}
+                p={[cx + (((ni + ci + seed) % 3) - 1) * 0.03, y0 + h / 2 - 0.32 - ni * 0.25, 0.04]}
+                s={[0.2, 0.2, 0.006]}
+                r={[0, 0, (((ni * 5 + ci * 3 + seed) % 5) - 2) * 0.05]}
+                c={notes[(ni * 2 + ci + seed) % notes.length]}
+                cast={false}
+              />
+            ))}
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
 function Shelf({ p, w = 2, h = 2, rot = 0, c = C.woodDark }: { p: [number, number]; w?: number; h?: number; rot?: number; c?: string }) {
   const [x, z] = p;
   const books = ["#d26b4a", "#4a7bd2", "#e3c04d", "#5aa06b", "#8a5fc4"];
@@ -301,6 +354,83 @@ function DualMonitor({ x, z, o }: { x: number; z: number; o?: MatOpts }) {
   );
 }
 
+/** Permukaan meja staf (atas daun meja). */
+const DESK_TOP = 0.775;
+
+/** Barang tambahan di meja (AgentLook.extras), diletakkan di sisi meja yang tidak dipakai laptop / monitor. */
+function DeskExtraItem({ kind, x, z, o }: { kind: DeskExtra; x: number; z: number; o?: MatOpts }) {
+  const y = DESK_TOP;
+  switch (kind) {
+    case "camera":
+      // Kamera mirrorless, lensa menghadap ke depan meja.
+      return (
+        <group position={[x + 0.72, y, z - 0.05]} rotation={[0, 0.45, 0]}>
+          <Box p={[0, 0.085, 0]} s={[0.26, 0.17, 0.1]} c="#1e1f24" o={o} />
+          <Box p={[-0.085, 0.185, 0]} s={[0.07, 0.04, 0.08]} c="#2b2c31" o={o} />
+          <Box p={[0.08, 0.18, 0]} s={[0.05, 0.03, 0.05]} c="#9a9ea6" o={o} />
+          <Box p={[0.02, 0.08, 0.1]} s={[0.12, 0.12, 0.11]} c="#2b2c31" o={o} />
+          <Box p={[0.02, 0.08, 0.158]} s={[0.09, 0.09, 0.01]} c="#4f6585" o={o} cast={false} />
+        </group>
+      );
+    case "editor":
+      // Meja editor video: monitor timeline, konsol edit (tombol warna) dan headphone.
+      return (
+        <>
+          <Box p={[x - 0.7, y + 0.1, z + 0.3]} s={[0.06, 0.2, 0.06]} c="#9aa0ad" o={o} />
+          <Box p={[x - 0.7, y + 0.36, z + 0.3]} s={[0.62, 0.36, 0.04]} c="#1c1d24" o={o} />
+          {["#e45b5b", "#f2b544", "#4fa3e0", "#7bc96f"].map((c, i) => (
+            <Box key={c} p={[x - 0.78 + i * 0.05, y + 0.26 + i * 0.05, z + 0.277]} s={[0.36, 0.03, 0.006]} c={c} o={o} cast={false} />
+          ))}
+          <group position={[x - 0.62, y, z - 0.28]} rotation={[0, 0.15, 0]}>
+            <Box p={[0, 0.02, 0]} s={[0.34, 0.04, 0.14]} c="#26272e" o={o} />
+            {["#e45b5b", "#f2b544", "#4fa3e0", "#d9dbe0"].map((c, i) => (
+              <Box key={c} p={[-0.12 + i * 0.065, 0.045, -0.02]} s={[0.045, 0.012, 0.045]} c={c} o={o} cast={false} />
+            ))}
+            <Cyl p={[0.11, 0.05, 0.02]} r={0.035} h={0.02} c="#9a9ea6" o={o} />
+          </group>
+          <group position={[x + 0.72, y, z - 0.1]} rotation={[0, -0.5, 0]}>
+            <Box p={[-0.09, 0.03, 0]} s={[0.07, 0.06, 0.1]} c="#2a2b30" o={o} />
+            <Box p={[0.09, 0.03, 0]} s={[0.07, 0.06, 0.1]} c="#2a2b30" o={o} />
+            <Box p={[0, 0.03, -0.06]} s={[0.2, 0.025, 0.03]} c="#3a3b42" o={o} />
+          </group>
+        </>
+      );
+    case "coffee":
+      // Cangkir kopi panas di sisi depan kanan meja.
+      return (
+        <group position={[x + 0.84, y, z - 0.26]}>
+          <Cyl p={[0, 0.06, 0]} r={0.055} h={0.12} c="#f4f1ea" o={o} />
+          <Cyl p={[0, 0.118, 0]} r={0.047} h={0.006} c="#4a2c1a" o={o} />
+          <Box p={[0.07, 0.06, 0]} s={[0.025, 0.06, 0.02]} c="#f4f1ea" o={o} />
+          <Cyl p={[0, 0.003, 0]} r={0.08} h={0.006} c="#d9d4c8" o={o} />
+        </group>
+      );
+    case "tumbler":
+      // Tumbler kopi putih dengan pita & tutup hijau, sedotan hijau.
+      return (
+        <group position={[x + 0.76, y, z + 0.05]}>
+          <Cyl p={[0, 0.13, 0]} r={0.06} h={0.26} c="#f4f4f1" o={o} />
+          <Cyl p={[0, 0.14, 0]} r={0.062} h={0.06} c="#1e6b47" o={o} />
+          <Cyl p={[0, 0.275, 0]} r={0.058} h={0.03} c="#1e6b47" o={o} />
+          <Box p={[0.015, 0.34, 0]} s={[0.012, 0.11, 0.012]} c="#1e6b47" o={o} r={[0, 0, -0.15]} />
+        </group>
+      );
+    case "album":
+      // Album foto tertutup dengan foto di sampul, satu foto lepas di sampingnya.
+      return (
+        <group position={[x - 0.7, y, z - 0.08]} rotation={[0, 0.25, 0]}>
+          <Box p={[0, 0.03, 0]} s={[0.4, 0.06, 0.32]} c="#8b5e3c" o={o} />
+          <Box p={[0.012, 0.03, 0]} s={[0.38, 0.045, 0.3]} c="#f3efe6" o={o} cast={false} />
+          <Box p={[0, 0.061, 0]} s={[0.22, 0.004, 0.17]} c="#ffffff" o={o} cast={false} />
+          <Box p={[0, 0.064, 0.01]} s={[0.18, 0.004, 0.12]} c="#7fa7c9" o={o} cast={false} />
+          <Box p={[0, 0.065, -0.035]} s={[0.18, 0.004, 0.04]} c="#86b46a" o={o} cast={false} />
+          <Box p={[0.3, 0.004, 0.12]} s={[0.14, 0.006, 0.1]} c="#ffffff" o={o} r={[0, -0.4, 0]} cast={false} />
+          <Box p={[0.3, 0.008, 0.12]} s={[0.11, 0.004, 0.07]} c="#e6b38a" o={o} r={[0, -0.4, 0]} cast={false} />
+        </group>
+      );
+  }
+}
+
 function DeskProp({ desk, look, ghost }: { desk: Desk; look?: AgentLook; ghost: boolean }) {
   const { x, z } = desk;
   const o = ghost ? { opacity: 0.45 } : undefined;
@@ -333,6 +463,7 @@ function DeskProp({ desk, look, ghost }: { desk: Desk; look?: AgentLook; ghost: 
       )}
       {prop === "notebook" && <Box p={[x + 0.75, 0.79, z - 0.05]} s={[0.35, 0.03, 0.45]} c="#e8a04f" o={o} r={[0, 0.2, 0]} />}
       {prop === "tablet" && <Box p={[x + 0.72, 0.79, z - 0.1]} s={[0.5, 0.03, 0.36]} c="#2d2f3a" o={o} r={[0, -0.2, 0]} />}
+      {look?.extras?.map((e) => <DeskExtraItem key={e} kind={e} x={x} z={z} o={o} />)}
       {prop === "tripod" && (
         <group position={[x + 1.55, 0, z + 0.4]}>
           {[0, 2.1, 4.2].map((a) => (
@@ -723,8 +854,8 @@ export function Building({ agents, onRoom, courtLights, padelLights, store }: Bu
       <Scope id="hall">
         {/* Pelat lantai gedung */}
         <Box p={[-3, -0.1, 0]} s={[34.4, 0.2, 28.4]} c={C.floor} cast={false} />
-        <LowWall seg={[-3.8, 14, 3, 14]} />
-        <LowWall seg={[14, -2, 14, 2]} />
+        <LowWall seg={[-3.8, 14, 3, 14]} open="end" />
+        <LowWall seg={[14, -2, 14, 2]} open="end" />
         <SolidWall seg={[-20, 6, -20, 8]} open="both" />
         <Plant p={[-1.2, 10.5]} s={1.1} />
         <Plant p={[2.2, 12.8]} s={1.2} />
@@ -745,6 +876,10 @@ export function Building({ agents, onRoom, courtLights, padelLights, store }: Bu
         <GlassWall seg={[PRODUK_DOOR.x1, -5, -9, -5]} />
         <Desks room="produk" agents={agents} />
         <Shelf p={[-14.3, -13.5]} w={2.4} h={2.2} />
+        {/* Papan sticky note (product planning) di dinding belakang dan dinding kiri */}
+        <StickyBoard p={[-17.4, -14 + WALL_T / 2 + 0.02]} w={2.4} />
+        <StickyBoard p={[-11.3, -14 + WALL_T / 2 + 0.02]} w={2.0} seed={2} />
+        <StickyBoard p={[-20 + WALL_T / 2 + 0.02, -10.6]} w={2.6} rot={Math.PI / 2} seed={4} />
         <Plant p={[-19.2, -13.2]} />
         <Plant p={[-9.8, -13.2]} s={0.9} />
         <RoomHit id="produk" onRoom={onRoom} />

@@ -989,14 +989,50 @@ function MeetingNote({ meet, agentById }: { meet: ActiveMeeting; agentById: Map<
 function Inspector({ data, selected, focus, statuses, agentById, places, live, padelLive, present, night, overtimeWhy, minutes, onSelect, chatting, ownerMeet, mia, miaPresent }: InspectorProps) {
   const activity = activityLabels(chatting, ownerMeet);
   if (selected === MIA.id) {
+    const state = !miaPresent ? (minutes < MIA.arrive ? "Belum datang" : "Pulang") : "Di kantor";
     return (
       <div className={styles.card}>
         <div className={styles.profile}>
           <Avatar agent={MIA} />
-          <h2 className={styles.profileName}>{MIA.name} · {MIA.role}</h2>
+          <h2 className={styles.profileName}>
+            {MIA.name} · {MIA.role}
+          </h2>
+          <p className={styles.muted}>Resepsionis kantor · bukan pegawai AI</p>
         </div>
-        <p className={styles.agentTask}>{miaActivity(mia, miaPresent, minutes)}</p>
-        <p className={styles.muted}>Jaga lobi 06.00–18.00 (di meja resepsionis; jam istirahat ikut ngobrol di lobi), sesekali keliling kantor menghampiri meja pegawai. Bukan pegawai AI. Saat dance party: catwalk di town hall.</p>
+        <div className={styles.nowCard} data-tone={miaPresent ? "idle" : "off"}>
+          <div className={styles.nowHead}>
+            <span className={styles.statusTag} data-tone={miaPresent ? "idle" : "away"}>
+              {state}
+            </span>
+          </div>
+          <p className={styles.nowTask}>{miaActivity(mia, miaPresent, minutes)}</p>
+        </div>
+        <section className={styles.section}>
+          <h3>Peran</h3>
+          <ul className={styles.duties}>
+            <li>Jaga meja resepsionis di lobi</li>
+            <li>Sesekali keliling kantor menghampiri meja pegawai</li>
+            <li>Istirahat siang ikut ngobrol di lobi</li>
+            <li>Menemani owner saat ngobrol di channel Everything</li>
+            <li>Catwalk di town hall saat dance party</li>
+          </ul>
+        </section>
+        <dl className={styles.facts}>
+          <div>
+            <dt>
+              <Clock size={14} aria-hidden /> Jam kerja
+            </dt>
+            <dd>
+              {fmtMinutes(MIA.arrive)}–{fmtMinutes(MIA.leave)} WIB
+            </dd>
+          </div>
+          <div>
+            <dt>
+              <MapPin size={14} aria-hidden /> Lokasi
+            </dt>
+            <dd>{miaLocation(mia, miaPresent)}</dd>
+          </div>
+        </dl>
       </div>
     );
   }
@@ -1425,6 +1461,23 @@ function miaActivity(mia: MiaState, present: boolean, minutes: number) {
       return "Ngobrol sama owner";
     case "runway":
       return "Dance party di town hall";
+    default:
+      return "Keliling kantor";
+  }
+}
+
+function miaLocation(mia: MiaState, present: boolean) {
+  if (!present || mia.place.kind === "out") return "Tidak di kantor";
+  switch (mia.place.kind) {
+    case "reception":
+    case "mingle":
+      return "Lobi";
+    case "runway":
+      return "Town hall";
+    case "ownerchat":
+      return "Ruang owner";
+    case "visit":
+      return mia.place.owner ? "Ruang owner" : "Keliling kantor";
     default:
       return "Keliling kantor";
   }
