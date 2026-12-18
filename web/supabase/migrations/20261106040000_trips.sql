@@ -33,11 +33,17 @@ create trigger trips_updated_at before update on trips for each row execute func
 comment on table trips is 'Tennis Escape: trip berisi beberapa activity (sessions.trip_id), rundown & paket bundling bayar manual.';
 
 -- Activity trip = sesi biasa yang ditautkan. 1 activity hanya bisa masuk 1 trip.
+-- sold_single = dijual satuan via Kuyy (harga = sessions.price); default true, tidak boleh kosong.
+-- Ditambah tanpa default lalu default dipasang terpisah (hasil sama): Postgres versi baru menolak ADD COLUMN
+-- ber-default di sessions karena finance_sync_participant memakai tipe sessions sebagai default parameter.
 alter table sessions
   add column trip_id      uuid references trips(id) on delete set null,
   add column trip_order   smallint,
-  add column sold_single  boolean not null default true,   -- dijual satuan via Kuyy (harga = sessions.price)
+  add column sold_single  boolean,
   add column single_quota integer check (single_quota >= 0);
+alter table sessions alter column sold_single set default true, disable trigger user;   -- isi baris lama tanpa memicu trigger (updated_at dll.)
+update sessions set sold_single = true;
+alter table sessions enable trigger user, alter column sold_single set not null;
 create index sessions_trip_idx on sessions (trip_id) where trip_id is not null;
 
 -- Rundown & rangkaian acara per hari; baris bisa ditautkan ke activity trip.

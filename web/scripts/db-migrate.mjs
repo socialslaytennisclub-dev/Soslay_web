@@ -22,6 +22,20 @@ if (!process.env.DATABASE_URL) {
 // Migration yang sudah dipasang oleh db:setup sebelum pencatatan ini ada.
 const BASELINE = ["20261007000000_init.sql", "20261008000000_my_admin_access.sql"];
 
+// Migrasi lama yang ditulis ulang dengan hasil sama, supaya database baru bisa dibangun dari nol
+// (Postgres versi baru menolak versi lamanya). Database yang sudah menjalankan versi lama (checksum
+// `lama`) tidak menjalankannya lagi dan tidak dianggap berubah — selama isi file masih persis `baru`.
+const REWRITTEN = {
+  "20261106040000_trips.sql": {
+    lama: "d68a7275db812b8dff97fb463ba79b2c684ed30b75a1694d7006916cc2a00cf7",
+    baru: "22369899dff3a254eeba7c7f3911c615f2d320938111f355ede4a0eceef8e32a",
+  },
+  "20261203010000_session_book_via_kuy.sql": {
+    lama: "5c6a1c2325c4880b946eefcf065678ad4ee97a293c81033bb3f66a86c38e4c71",
+    baru: "b3d11f5dd776ef1cc119642424cf83c06cf22911267f6107c7f172a283aea99d",
+  },
+};
+
 const dir = path.resolve(import.meta.dirname, "../supabase/migrations");
 const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {}, prepare: false });
 
@@ -61,7 +75,8 @@ try {
   }
   // Migrasi terpasang yang isinya diubah: perubahannya tidak pernah dijalankan → berhenti sebelum
   // menjalankan apa pun (migrasi baru bisa bergantung pada perubahan itu).
-  const changed = files.filter((f) => recorded.get(f) && recorded.get(f) !== migrations.get(f).sum);
+  const isOldRewrite = (f) => recorded.get(f) === REWRITTEN[f]?.lama && migrations.get(f).sum === REWRITTEN[f].baru;
+  const changed = files.filter((f) => recorded.get(f) && recorded.get(f) !== migrations.get(f).sum && !isOldRewrite(f));
   if (changed.length) {
     for (const name of changed) console.error(`✗ ${name} sudah terpasang tapi isinya berubah — perubahan itu TIDAK dijalankan; kembalikan isinya dan buat migrasi baru.`);
     throw new Error("migrasi dihentikan, tidak ada yang dijalankan");
