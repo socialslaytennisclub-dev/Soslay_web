@@ -2,9 +2,10 @@
  * Rilis satu PR ke database LIVE dari laptop owner: ambil kode branch PR, backup database live,
  * minta konfirmasi, lalu jalankan migrasi (`npm run db:migrate`).
  *
- *   npm run rilis:live -- <nama-branch>
+ *   npm run rilis:live -- <nama-branch>              → database live (DATABASE_URL)
+ *   npm run rilis:live -- <nama-branch> --preview    → coba dulu ke preview (PREVIEW_DATABASE_URL)
  *
- * Alamat database = DATABASE_URL di web/.env.local (mengalahkan nilai di terminal, supaya backup
+ * Alamat database = DATABASE_URL / PREVIEW_DATABASE_URL di web/.env.local (mengalahkan nilai di terminal, supaya backup
  * dan migrasi pasti ke database yang sama). Alamat, user & password tidak pernah dicetak: password
  * dikirim lewat PGPASSWORD dan semua keluaran perintah lain disaring.
  * Butuh pg_dump & pg_restore (PostgreSQL client) dengan versi ≥ versi server Supabase.
@@ -45,7 +46,10 @@ const installHelp = (version = "17") => `
   Cek: pg_dump --version  (harus ${version} atau lebih baru).`;
 
 // ── 1. Nama branch ──────────────────────────────────────────────────────────
-const branch = process.argv[2]?.trim();
+const args = process.argv.slice(2);
+const target = args.includes("--preview") ? "PREVIEW" : "LIVE";
+const envKey = target === "LIVE" ? "DATABASE_URL" : "PREVIEW_DATABASE_URL";
+const branch = args.find((arg) => !arg.startsWith("--"))?.trim();
 if (!branch) stop("Nama branch belum diisi. Contoh: npm run rilis:live -- improvement-18-des-contoh");
 if (branch === "main" || git("check-ref-format", "--branch", branch).status !== 0)
   stop(`"${branch}" bukan nama branch PR yang valid (main tidak boleh).`);
@@ -61,29 +65,37 @@ if (fetched.status !== 0) {
     stop("Tidak bisa masuk ke GitHub. Login dulu (mis. GitHub Desktop atau `gh auth login`) dan pastikan akunmu punya akses ke repo ini.");
   stop(`Gagal mengambil kode dari GitHub:\n${fetched.out}`);
 }
+// Migrasi main yang belum ada di branch tidak akan ikut jalan → PR harus diperbarui dari main dulu.
+if (git("merge-base", "--is-ancestor", "origin/main", `origin/${branch}`).status !== 0)
+  stop("Branch PR belum berisi isi main terbaru. Minta developer memperbarui PR dari main, lalu ulangi.");
+// File migrasi lama yang diubah/dihapus/diganti nama tidak akan dijalankan ulang oleh db:migrate.
+const edited = git("diff", "--name-only", "--diff-filter=MDR", `origin/main...origin/${branch}`, "--", "supabase/migrations").out;
+if (edited) stop(`PR ini mengubah file migrasi lama — jangan merge, kabari developer:\n${edited}`);
 const switched = git("switch", branch);
 if (switched.status !== 0) stop(`Gagal pindah ke branch "${branch}":\n${switched.out}`);
 const pulled = git("merge", "--ff-only", `origin/${branch}`);
 if (pulled.status !== 0) stop(`Kode branch di laptop berbeda dengan GitHub, tidak bisa disamakan otomatis:\n${pulled.out}`);
 backToMain = `\n  Laptop sekarang di branch ${branch}. Kembali ke main: git switch main`;
-ok(`Kode branch ${branch} sudah terbaru.`);
+const commit = git("rev-parse", "--short", "HEAD").out;
+const mergeHint =
+  target === "LIVE"
+    ? `Sekarang merge PR di GitHub (commit terakhir PR harus masih ${commit}), lalu: git switch main && git pull`
+    : `Ini percobaan ke PREVIEW — live belum diubah. Kembali ke main: git switch main`;
+ok(`Kode branch ${branch} sudah terbaru (commit ${commit}).`);
 
-// File migrasi lama yang diubah/dihapus/diganti nama tidak akan dijalankan ulang oleh db:migrate.
-const edited = git("diff", "--name-only", "--diff-filter=MDR", "origin/main...HEAD", "--", "supabase/migrations").out;
-if (edited) stop(`PR ini mengubah file migrasi lama — jangan merge, kabari developer:\n${edited}`);
 // db:migrate menjalankan SEMUA file .sql di folder, termasuk yang belum ada di Git.
-const untracked = git("ls-files", "--others", "--exclude-standard", "supabase/migrations").out;
+const untracked = git("ls-files", "--others", "supabase/migrations").out;
 if (untracked) stop(`Ada file migrasi di laptop yang tidak ada di GitHub — pindahkan/hapus dulu:\n${untracked}`);
 
-// ── 3. Alamat database live (tidak pernah dicetak) ──────────────────────────
+// ── 3. Alamat database (tidak pernah dicetak) ──────────────────────────
 const envFile = path.join(webDir, ".env.local");
-const databaseUrl = existsSync(envFile) ? util.parseEnv(readFileSync(envFile, "utf8")).DATABASE_URL?.trim() : undefined;
-if (!databaseUrl) stop("DATABASE_URL belum diisi di web/.env.local (alamat database live, lihat .env.example).");
+const databaseUrl = existsSync(envFile) ? util.parseEnv(readFileSync(envFile, "utf8"))[envKey]?.trim() : undefined;
+if (!databaseUrl) stop(`${envKey} belum diisi di web/.env.local (alamat database ${target}, lihat README).`);
 let url;
 try {
   url = new URL(databaseUrl);
 } catch {}
-if (!url || !/^postgres(ql)?:$/.test(url.protocol)) stop("DATABASE_URL di web/.env.local bukan alamat Postgres yang valid.");
+if (!url || !/^postgres(ql)?:$/.test(url.protocol)) stop(`${envKey} di web/.env.local bukan alamat Postgres yang valid.`);
 const decode = (text) => {
   try {
     return decodeURIComponent(text);
@@ -111,10 +123,10 @@ for (const bin of ["pg_dump", "pg_restore"])
   if (run(bin, ["--version"]).status !== 0) stop(`${bin} belum terpasang di laptop ini.${installHelp()}`);
 
 const stamp = new Date().toLocaleString("sv-SE").replace(" ", "_").replaceAll(":", "-"); // 2026-12-18_21-05-00
-const backupName = `backups/live-${stamp}.dump`; // relatif ke web/
+const backupName = `backups/${target.toLowerCase()}-${stamp}.dump`; // relatif ke web/
 const backupFile = path.join(webDir, backupName);
 mkdirSync(path.dirname(backupFile), { recursive: true });
-console.log("… Membuat backup database live (bisa beberapa menit)…");
+console.log(`… Membuat backup database ${target} (bisa beberapa menit)…`);
 const dumped = run("pg_dump", ["--format=custom", "--schema=public", "--no-password", `--file=${backupFile}.partial`], { env: pgEnv });
 if (dumped.status !== 0) {
   rmSync(`${backupFile}.partial`, { force: true });
@@ -124,7 +136,8 @@ if (dumped.status !== 0) {
 }
 renameSync(`${backupFile}.partial`, backupFile);
 
-const listed = run("pg_restore", ["--list", backupFile]);
+const pgRestore = (...options) => run("pg_restore", [...options, "--file=-", backupFile]); // PG17 wajib --file
+const listed = pgRestore("--list");
 const tables = listed.stdout.split("\n").filter((line) => line.includes(" TABLE DATA ")).length;
 if (listed.status !== 0 || !tables)
   stop(`File backup kosong atau tidak terbaca, migrasi tidak dijalankan.\n  File: web/${backupName}`);
@@ -136,28 +149,30 @@ ok(`Backup tersimpan: web/${backupName} (${sizeMb} MB, ${tables} tabel)`);
 // tanpa koneksi tambahan). Tabel catatan belum ada → tidak bisa dihitung; db:migrate yang menentukan.
 let pending;
 if (/ TABLE DATA public schema_migrations /.test(listed.stdout)) {
-  const lines = run("pg_restore", ["--data-only", "--table=schema_migrations", backupFile]).stdout.split("\n");
+  const data = pgRestore("--data-only", "--table=schema_migrations");
+  if (data.status !== 0) stop(`Catatan migrasi di backup tidak terbaca, migrasi tidak dijalankan:\n${data.out}`);
+  const lines = data.stdout.split("\n");
   const start = lines.findIndex((line) => line.startsWith("COPY public.schema_migrations "));
-  if (start >= 0) {
-    const applied = new Set(lines.slice(start + 1, lines.indexOf("\\.", start)).map((line) => line.split("\t")[0]));
-    pending = readdirSync(path.join(webDir, "supabase/migrations")).filter((f) => f.endsWith(".sql") && !applied.has(f)).sort();
-  }
+  const end = lines.indexOf("\\.", start);
+  if (start < 0 || end < 0) stop("Catatan migrasi di backup terpotong, migrasi tidak dijalankan. Kabari developer.");
+  const applied = new Set(lines.slice(start + 1, end).map((line) => line.split("\t")[0]));
+  pending = readdirSync(path.join(webDir, "supabase/migrations")).filter((f) => f.endsWith(".sql") && !applied.has(f)).sort();
 }
 if (pending?.length === 0) {
-  console.log(`\n✓ Tidak ada migrasi baru untuk database live — database tidak perlu diubah.\n  Sekarang langsung merge PR di GitHub, lalu: git switch main && git pull`);
+  console.log(`\n✓ Tidak ada migrasi baru untuk database ${target} — database tidak perlu diubah.\n  ${mergeHint}`);
   process.exit(0);
 }
 console.log(`
 ──────────── Ringkasan ────────────
-Branch      : ${branch}
+Branch      : ${branch} (commit ${commit})
 Migrasi baru: ${pending ? `${pending.length}\n${pending.map((f) => `  • ${f}`).join("\n")}` : "belum bisa dihitung (catatan migrasi belum ada di database) — db:migrate yang menentukan"}
 Backup      : web/${backupName}
-Database    : LIVE (DATABASE_URL di web/.env.local)
+Database    : ${target} (${envKey} di web/.env.local)
 ───────────────────────────────────`);
 const rl = createInterface({ input: process.stdin, output: process.stdout });
 rl.on("SIGINT", () => rl.close()); // Ctrl+C / input habis = batal
 const answer = await Promise.race([
-  rl.question("Ketik YA lalu Enter untuk menjalankan migrasi ke database LIVE (selain itu = batal): "),
+  rl.question(`Ketik YA lalu Enter untuk menjalankan migrasi ke database ${target} (selain itu = batal): `),
   new Promise((resolve) => rl.once("close", () => resolve(""))),
 ]);
 rl.close();
@@ -173,4 +188,4 @@ if (migrated.status !== 0) {
   Backup sebelum migrasi: web/${backupName} (cara restore ada di README).`);
   process.exit(1);
 }
-console.log(`\n✓ Migrasi selesai. Sekarang merge PR di GitHub, lalu: git switch main && git pull`);
+console.log(`\n✓ Migrasi selesai. ${mergeHint}`);
