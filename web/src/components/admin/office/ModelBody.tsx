@@ -121,6 +121,15 @@ function hipsY(root: THREE.Object3D) {
   return y;
 }
 
+/** Tulang pertama yang namanya cocok (mis. /head$/i → "mixamorigHead", bukan "mixamorigHeadTop_End"). */
+function findBone(root: THREE.Object3D, re: RegExp): THREE.Object3D | null {
+  let found: THREE.Object3D | null = null;
+  root.traverse((o) => {
+    if (!found && (o as THREE.Bone).isBone && re.test(o.name)) found = o;
+  });
+  return found;
+}
+
 /** Klip pinjaman dari rig lain: gerak pinggul diskalakan ke tinggi rig ini (tidak melayang / tenggelam). */
 function scaleHips(clip: THREE.AnimationClip, ratio: number) {
   const out = clip.clone();
@@ -263,7 +272,12 @@ function useCharacter(model: CharacterModel) {
     // Ukuran: skala ke tinggi target, kaki di y = 0.
     const box = new THREE.Box3().setFromObject(gltf.scene);
     const h = Math.max(0.001, box.max.y - box.min.y);
-    const scale = (model.height ?? DEFAULT_HEIGHT) / h;
+    // Kepala diperbesar (headScale): bagian dari tulang Head ke atas ikut membesar, jadi tinggi total model
+    // naik; skala badan dikurangi supaya tinggi totalnya tetap `height`.
+    const headBone = model.headScale ? findBone(gltf.scene, /head$/i) : null;
+    const headTop = headBone ? box.max.y - headBone.getWorldPosition(new THREE.Vector3()).y : 0;
+    const grow = headBone ? 1 + ((model.headScale ?? 1) - 1) * (headTop / h) : 1;
+    const scale = (model.height ?? DEFAULT_HEIGHT) / (h * grow);
     // Material per karakter (bisa diredupkan sendiri) + bayangan.
     const mats: { mat: THREE.MeshStandardMaterial; base: THREE.Color }[] = [];
     scene.traverse((o) => {
@@ -282,6 +296,7 @@ function useCharacter(model: CharacterModel) {
       mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0];
     });
     let hips: THREE.Object3D | null = null;
+    const head = model.headScale ? findBone(scene, /head$/i) : null;
     const feet: THREE.Object3D[] = [];
     scene.traverse((o) => {
       if (!hips && /hips$/i.test(o.name)) hips = o;
@@ -335,13 +350,13 @@ function useCharacter(model: CharacterModel) {
     }
     // Gerak maju pinggul bawaan animasi berdiri (dipakai ModelBody supaya badan condong maju dulu lalu bangkit).
     const standTrack = (standUp?.tracks.find((t) => /hips\.position$/i.test(t.name)) as THREE.VectorKeyframeTrack | undefined) ?? null;
-    return { scene, scale, footY: -box.min.y * scale, sole: sole < Infinity ? sole : 0.04, mats, hips: hips as THREE.Object3D | null, feet, clips, after, standTrack, pools };
+    return { scene, scale, footY: -box.min.y * scale, sole: sole < Infinity ? sole : 0.04, mats, hips: hips as THREE.Object3D | null, head, feet, clips, after, standTrack, pools };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gltf, key]);
 }
 
 export function ModelBody({ model, motion, onStandUp }: { model: CharacterModel; motion: RefObject<Motion>; onStandUp?: (seconds: number) => void }) {
-  const { scene, scale, footY, sole, mats, hips, feet, clips, after, standTrack, pools } = useCharacter(model);
+  const { scene, scale, footY, sole, mats, hips, head, feet, clips, after, standTrack, pools } = useCharacter(model);
   const standUp = clips.get("stand_up")?.duration ?? 0;
   useEffect(() => {
     onStandUp?.(standUp);
@@ -450,6 +465,8 @@ export function ModelBody({ model, motion, onStandUp }: { model: CharacterModel;
       st.name = name;
     }
     mixer.update(Math.min(dt, 0.1));
+    // Sesudah animasi: skala kepala ditimpa (klip bisa punya track skala Head yang mengembalikannya ke 1).
+    if (head && model.headScale) head.scale.setScalar(model.headScale);
 
     // Duduk: geser model supaya pinggul tepat di atas dudukan kursi (tiap animasi duduk beda posisi).
     // Tinggi selalu dari rumus dudukan + pengaman lantai, juga selama transisi: saat masih berdiri

@@ -271,6 +271,8 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       avatar: "/office/avatars/dinda.png",
       model: {
         url: "/office/characters/dinda.glb",
+        // Model berkepala kecil (proporsi realistis): kepala diperbesar supaya sama chibi-nya dengan pegawai lain.
+        headScale: 1.4,
         height: 2.7,
         // Blazer hitam + boots putih. Diam = Idle_7; jalan = Walking_Woman; bicara = Stand_Talking_Angry;
         // pesta = Love_You_Pop_Dance. Duduk = Sit_Cross_Legged & Sit_Cheer_with_Left_Hand bergantian.
@@ -312,6 +314,8 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       avatar: "/office/avatars/raka.png",
       model: {
         url: "/office/characters/raka.glb",
+        // Model berkepala kecil (proporsi realistis): kepala diperbesar supaya sama chibi-nya dengan pegawai lain.
+        headScale: 1.4,
         height: 2.7,
         // Blazer houndstooth. Diam = Idle; bicara = Talk_Passionately; pesta = Joyful_Dance_with_Hand_Sway.
         // Duduk di mana pun = 4 varian bergantian acak: Sit_Cheer_with_Left_Hand (file sendiri, satu-satunya
@@ -360,6 +364,8 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       avatar: "/office/avatars/luna.png",
       model: {
         url: "/office/characters/luna.glb",
+        // Model berkepala kecil (proporsi realistis): kepala diperbesar supaya sama chibi-nya dengan pegawai lain.
+        headScale: 1.35,
         height: 2.7,
         // Setelan olahraga pink + headphone. Diam = air_squat (permintaan owner: squat terus);
         // bicara = Talk_with_Left_Hand_on_Hip; pesta = Hip_Hop_Dance_4. Duduk di mana pun = duduk santai
@@ -392,6 +398,8 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       avatar: "/office/avatars/nadia.png",
       model: {
         url: "/office/characters/nadia.glb",
+        // Model berkepala kecil (proporsi realistis): kepala diperbesar supaya sama chibi-nya dengan pegawai lain.
+        headScale: 1.4,
         // Kaki panjang & ramping (seperti Putri) → tinggi sama.
         height: 2.75,
         // Duduk di mana pun (meja, meeting, town hall, owner, kafe) = 4 varian bergantian acak: 2 dari file sendiri
@@ -578,6 +586,8 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       avatar: "/office/avatars/putri.png",
       model: {
         url: "/office/characters/putri.glb",
+        // Model berkepala kecil (proporsi realistis): kepala diperbesar supaya sama chibi-nya dengan pegawai lain.
+        headScale: 1.35,
         // Kaki panjang & ramping (seperti Mia) → tinggi disamakan.
         height: 2.75,
         // Diam = Hand_on_Hip_Gesture; bicara = Talk_with_Left_Hand_on_Hip; jalan = Walking_Woman; pesta = Pop_Dance_LSA2.

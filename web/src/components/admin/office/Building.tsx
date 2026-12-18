@@ -82,34 +82,49 @@ function SolidWall({ seg, h = 3, open }: { seg: Seg; h?: number; open?: "start" 
   );
 }
 
-function GlassWall({ seg, h = 1.45, base = 0.12, sill = true }: { seg: Seg; h?: number; base?: number; sill?: boolean }) {
+function GlassWall({ seg, h = 1.45, base = 0.12, sill = true, open }: { seg: Seg; h?: number; base?: number; sill?: boolean; open?: "start" | "end" | "both" }) {
   const [x0, z0, x1, z1] = seg;
   const horiz = z0 === z1;
   const len = Math.abs(horiz ? x1 - x0 : z1 - z0);
-  const cx = (x0 + x1) / 2;
-  const cz = (z0 + z1) / 2;
-  // Plint & list atas sedikit lebih panjang dari kaca supaya pojok antar dinding kaca tertutup rapat.
-  const size = (w: number, hh: number, extra = 0.08): V3 => (horiz ? [len + extra, hh, w] : [w, hh, len + extra]);
+  // Plint & list atas sedikit lebih panjang dari kaca supaya pojok antar dinding kaca tertutup rapat — kecuali
+  // ujung `open` yang menyambung lurus dengan dinding lain (tumpukan sebidang berkedip). Bagian arah z sedikit
+  // lebih tebal & tinggi (seperti SolidWall), jadi di pojok siku permukaannya tidak pernah persis sebidang.
+  const e = horiz ? 0 : 0.004;
+  const a = open === "start" || open === "both" ? 0 : 0.04;
+  const b = open === "end" || open === "both" ? 0 : 0.04;
+  const dir = Math.sign(horiz ? x1 - x0 : z1 - z0) || 1;
+  const shift = (dir * (b - a)) / 2;
+  const cx = (x0 + x1) / 2 + (horiz ? shift : 0);
+  const cz = (z0 + z1) / 2 + (horiz ? 0 : shift);
+  const size = (w: number, hh: number, extra = a + b): V3 => (horiz ? [len + extra, hh, w] : [w, hh, len + extra]);
+  const pane: V3 = horiz ? [len, h, 0.05] : [0.05, h, len];
   return (
     <>
-      {sill && <Box p={[cx, base / 2, cz]} s={size(0.16, base)} c={C.offWhite} />}
-      <Box p={[cx, base + h / 2, cz]} s={size(0.05, h, 0)} c={C.glass} o={{ opacity: 0.3, roughness: 0.1 }} cast={false} />
-      <Box p={[cx, base + h + 0.03, cz]} s={size(0.08, 0.06)} c={C.offWhite} cast={false} />
+      {sill && <Box p={[cx, (base + e) / 2, cz]} s={size(0.16 + e, base + e)} c={C.offWhite} />}
+      <Box p={[(x0 + x1) / 2, base + h / 2, (z0 + z1) / 2]} s={pane} c={C.glass} o={{ opacity: 0.3, roughness: 0.1 }} cast={false} />
+      <Box p={[cx, base + h + 0.03, cz]} s={size(0.08 + e, 0.06 + e)} c={C.offWhite} cast={false} />
     </>
   );
 }
 
 /** Dinding rendah depan/kanan: pagar putih + kaca, supaya isi ruangan tetap terlihat. */
-function LowWall({ seg }: { seg: Seg }) {
+function LowWall({ seg, open }: { seg: Seg; open?: "start" | "end" | "both" }) {
   const [x0, z0, x1, z1] = seg;
   const horiz = z0 === z1;
-  const len = Math.abs(horiz ? x1 - x0 : z1 - z0);
+  // Dipanjangkan setengah tebal di tiap ujung (seperti SolidWall) supaya pojok tidak bolong — kecuali ujung `open`
+  // yang menyambung lurus dengan pagar lain. Arah z sedikit lebih tebal & tinggi supaya pojok siku tidak berkedip.
+  const e = horiz ? 0 : 0.004;
+  const a = open === "start" || open === "both" ? 0 : 0.14;
+  const b = open === "end" || open === "both" ? 0 : 0.14;
+  const dir = Math.sign(horiz ? x1 - x0 : z1 - z0) || 1;
+  const len = Math.abs(horiz ? x1 - x0 : z1 - z0) + a + b;
+  const mid = ((horiz ? x0 + x1 : z0 + z1) + dir * (b - a)) / 2;
+  const hh = 0.7 + e;
   return (
     <>
-      {/* Dipanjangkan setebal dinding di kedua ujung (seperti SolidWall) supaya pojok tidak bolong. */}
-      <Box p={[(x0 + x1) / 2, 0.35, (z0 + z1) / 2]} s={horiz ? [len + 0.28, 0.7, 0.28] : [0.28, 0.7, len + 0.28]} c={C.white} />
+      <Box p={horiz ? [mid, hh / 2, z0] : [x0, hh / 2, mid]} s={horiz ? [len, hh, 0.28 + e] : [0.28 + e, hh, len]} c={C.white} />
       {/* Tanpa plint kaca: plint itu dulu bertumpuk persis di atas pagar putih dan berkedip. */}
-      <GlassWall seg={seg} h={0.9} base={0.7} sill={false} />
+      <GlassWall seg={seg} h={0.9} base={0.7} sill={false} open={open} />
     </>
   );
 }
@@ -839,8 +854,8 @@ export function Building({ agents, onRoom, courtLights, padelLights, store }: Bu
       <Scope id="hall">
         {/* Pelat lantai gedung */}
         <Box p={[-3, -0.1, 0]} s={[34.4, 0.2, 28.4]} c={C.floor} cast={false} />
-        <LowWall seg={[-3.8, 14, 3, 14]} />
-        <LowWall seg={[14, -2, 14, 2]} />
+        <LowWall seg={[-3.8, 14, 3, 14]} open="end" />
+        <LowWall seg={[14, -2, 14, 2]} open="end" />
         <SolidWall seg={[-20, 6, -20, 8]} open="both" />
         <Plant p={[-1.2, 10.5]} s={1.1} />
         <Plant p={[2.2, 12.8]} s={1.2} />
