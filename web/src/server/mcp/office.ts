@@ -27,7 +27,7 @@ const FORBIDDEN: [RegExp, string][] = [
 const shortText = (max: number) => z.string().trim().min(1).max(max);
 
 const agentStatus = z.object({
-  agent: z.string().trim().min(1).describe("id pegawai di office_agents (ara, kira, dinan = Wanda, cindy, sarah, angga, …). Tugas pribadi owner → sarah; tugas Social Slay Club → ara"),
+  agent: z.string().trim().min(1).describe("id pegawai di office_agents, huruf kecil (ara, sarah, kira, dinan = Wanda, cindy, nadia, andy, steve, arif, putri, angga). Tugas pribadi owner → sarah; tugas Social Slay Club → ara"),
   status: z.enum(AGENT_STATUSES).optional().describe("waiting = nunggu kamu, review = siap dicek, working = kerja, blocked = terhambat, idle = santai, off = pulang (karakter keluar kantor, tidak di meja, sampai pergantian hari WIB). Kosongkan bila tidak berubah (mis. panggilan owner_chat saja)"),
   bubble: shortText(80).optional().describe('Satu kalimat umum, mis. "Nunggu kamu: rencana video" — tanpa nama klien, nominal, nomor HP, link. Kosongkan bila tidak berubah'),
   counts: z
@@ -125,14 +125,17 @@ export const OFFICE_TOOLS = [
       );
       // Tanpa status sebelumnya, field yang dikosongkan bisa terhapus → batalkan saja.
       if (prevError) return text(`Gagal membaca status sebelumnya: ${prevError.message}. Coba lagi.`, true);
-      const missing = args.statuses.filter((s) => (!s.status || !s.bubble) && !prevBy.has(s.agent)).map((s) => s.agent);
+      // Pegawai baru wajib kirim status + bubble — kecuali laporan owner_chat saja (tanpa status & bubble): status awal santai.
+      const missing = args.statuses
+        .filter((s) => !prevBy.has(s.agent) && (!s.status || !s.bubble) && (s.status || s.bubble || s.owner_chat === undefined))
+        .map((s) => s.agent);
       if (missing.length) return text(`Pegawai belum punya status — kirim status dan bubble untuk: ${missing.join(", ")}.`, true);
       const rows = args.statuses.map((s) => {
         const p = prevBy.get(s.agent);
         // Field yang dikosongkan memakai nilai sebelumnya (mis. panggilan owner_chat tidak menghapus daftar tugas).
         // Update tanpa status (mis. owner_chat) di hari berikutnya tidak boleh menghidupkan "off" kemarin lewat updated_at baru.
         const stale = !s.status && !!p && offExpired({ status: p.status, updatedAt: p.updated_at }, wibDay(Date.parse(now)));
-        const status = stale ? "idle" : (s.status ?? p?.status)!; // ada: dicek di atas
+        const status = stale ? "idle" : (s.status ?? p?.status ?? "idle"); // tanpa keduanya hanya laporan owner_chat pertama
         // Status santai / pulang yang dikirim tanpa counts & summary = tidak ada tugas lagi: daftar lama tidak
         // dibawa (kalau dibawa, "Santai" tampil bersama "1 nunggu kamu" dari laporan sebelumnya).
         const cleared = (s.status === "idle" || s.status === "off") && s.status !== p?.status;
@@ -141,7 +144,7 @@ export const OFFICE_TOOLS = [
         return {
           agent_id: s.agent,
           status,
-          bubble: (s.bubble ?? (stale ? OFF_EXPIRED_BUBBLE : p?.bubble))!,
+          bubble: s.bubble ?? (stale || !p ? OFF_EXPIRED_BUBBLE : p.bubble),
           counts: { working: 0, waiting: 0, review: 0, blocked: 0, ...(s.counts ?? (cleared ? {} : p?.counts) ?? {}) },
           summary: s.summary ?? (cleared ? [] : p?.summary) ?? [],
           overtime,
