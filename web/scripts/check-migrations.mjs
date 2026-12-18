@@ -3142,3 +3142,21 @@ console.log(`✓ uji perilaku: member_code ${code}, poin & tier otomatis, protek
   console.assert(tripTooLong, "deskripsi trip > 5000 karakter diterima");
   console.log("✓ booking web: lewat batas bayar tidak dihitung kuota, belum lunas tidak bisa check-in mandiri, booking ulang mulai bersih");
 }
+
+// Kantor (20261218040000): pegawai di database sama dengan DEFAULT_ROSTER, semua punya channel & link; aman diulang.
+{
+  // Gagal = exit code 1 (console.assert hanya mencetak).
+  const must = (ok, msg) => { if (!ok) throw new Error(msg); };
+  const { tsImport } = await import("tsx/esm/api");
+  const { DEFAULT_ROSTER } = await tsImport("../src/lib/office/roster.ts", import.meta.url);
+  const codeIds = DEFAULT_ROSTER.map((a) => a.id).sort().join(",");
+  const codeOwnerRoom = DEFAULT_ROSTER.filter((a) => a.room === "owner").map((a) => a.id).join(",");
+  const file = (await readdir(dir)).find((f) => f.endsWith("_office_dinda_luna.sql"));
+  await db.exec(await readFile(path.join(dir, file), "utf8"));
+  const rows = (await db.query(`select id, room, channels, channel_url, active, is_owner from office_agents order by sort`)).rows;
+  must(rows.map((r) => r.id).sort().join(",") === codeIds, `pegawai Kantor: database ${rows.map((r) => r.id)} vs kode ${codeIds}`);
+  must(rows.every((r) => r.active && (r.is_owner || (r.channels.length === 1 && r.channel_url?.startsWith("https://claude.ai/messages/chan_")))), "pegawai Kantor tanpa channel/link atau belum aktif");
+  must(rows.filter((r) => r.room === "owner").map((r) => r.id).join(",") === codeOwnerRoom, `ruang owner: ${rows.filter((r) => r.room === "owner").map((r) => r.id)}`);
+  must((await one(`select count(*)::int n from information_schema.columns where table_name = 'office_settings' and column_name = 'main_chat_at'`)).n === 1, "kolom office_settings.main_chat_at belum ada");
+  console.log("✓ kantor: Dinda & Luna masuk, Dito keluar, Ara & Wanda di ruang owner, channel & link lengkap, migrasi aman diulang");
+}
