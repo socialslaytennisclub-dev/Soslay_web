@@ -223,12 +223,12 @@ export const DANCE_SPOTS: Vec2[] = [
   [8.0, -13.4],
   [9.6, -13.4],
   // Lantai, baris dekat panggung
-  [3.7, -10.9], // rak buku dinding kiri di x ≤ 2,83, z −10,8…−9,2
-  [5.0, -10.9],
-  [6.6, -10.9],
-  [9.7, -10.9],
-  [11.4, -10.9],
-  [13.1, -10.9],
+  [3.7, -10.8], // rak buku dinding kiri di x ≤ 2,83, z −10,8…−9,2 (jarak ≥ 0,85)
+  [5.0, -10.8],
+  [6.6, -10.8],
+  [9.7, -10.8],
+  [11.4, -10.8],
+  [13.1, -10.8],
   // Lantai, baris dekat kursi (zig-zag)
   [4.15, -9.6],
   [5.8, -9.6],
@@ -238,8 +238,11 @@ export const DANCE_SPOTS: Vec2[] = [
 /** Enam titik pertama DANCE_SPOTS ada di panggung, sisanya di lantai. */
 export const DANCE_STAGE_SPOTS = 6;
 const DANCE_LANE_Z = -10.3;
-/** Lajur ke titik panggung: di antara baris lantai (z −10,9) dan baris depan panggung (z −12,3). */
-const DANCE_STAGE_LANE_Z = -11.6;
+/**
+ * Lajur ke titik panggung: di lantai, di antara baris lantai depan (z −10,8) dan tepi panggung (z −11,6),
+ * supaya kaki tidak menembus sisi depan panggung saat menyusur; naik panggung tegak lurus dari sini.
+ */
+const DANCE_STAGE_LANE_Z = -11.25;
 /** Penari di lantai saling berhadapan ke tengah lantai joget; penari panggung menghadap penonton. */
 const DANCE_CENTER: Vec2 = [8.2, -10.4];
 const danceSpot = (i: number) => DANCE_SPOTS[i % DANCE_SPOTS.length];
