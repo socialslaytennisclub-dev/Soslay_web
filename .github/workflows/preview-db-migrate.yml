@@ -1,0 +1,48 @@
+# Migrasi baru di PR → dijalankan dulu ke database PREVIEW (link preview Vercel), tidak pernah ke
+# production. Setup & pengaman: web/README.md → "Database preview".
+name: Migrasi database preview
+
+on:
+  pull_request:
+    paths:
+      - "web/supabase/migrations/**"
+
+permissions:
+  contents: read
+
+# Satu run per PR; run dari PR berbeda diantre oleh kunci di db:migrate.
+concurrency:
+  group: preview-db-migrate-${{ github.event.pull_request.number }}
+
+jobs:
+  migrate:
+    # PR dari fork tidak boleh menyentuh database (secret juga tidak tersedia untuk fork).
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Pastikan target = database preview, bukan production
+        env:
+          DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
+          PREVIEW_SUPABASE_REF: ${{ secrets.PREVIEW_SUPABASE_REF }}
+          PRODUCTION_SUPABASE_REF: ${{ secrets.PRODUCTION_SUPABASE_REF }}
+        run: node scripts/check-preview-target.mjs
+      - run: npm ci
+      - name: Uji migrasi di database sementara (PGlite)
+        run: npm run db:check
+      # Secret hanya di langkah yang butuh (tidak ikut ke npm ci / script paket).
+      - name: Jalankan migrasi ke database preview
+        env:
+          DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
+        run: npm run db:migrate

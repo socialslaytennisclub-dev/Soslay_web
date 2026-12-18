@@ -3,17 +3,19 @@
  *
  *   npm run db:migrate
  *
- * Yang sudah terpasang dicatat di tabel public.schema_migrations. Butuh DATABASE_URL di
- * .env.local (sama dengan db:setup).
+ * Yang sudah terpasang dicatat di tabel public.schema_migrations. DATABASE_URL dari environment
+ * atau web/.env.local (opsional — di GitHub Actions datang dari secret).
  */
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import postgres from "postgres";
 
-process.loadEnvFile?.(path.resolve(import.meta.dirname, "../.env.local"));
+const envFile = path.resolve(import.meta.dirname, "../.env.local");
+if (existsSync(envFile)) process.loadEnvFile?.(envFile);
 if (!process.env.DATABASE_URL) {
-  console.error("✗ DATABASE_URL belum diisi di web/.env.local (lihat .env.example).");
+  console.error("✗ DATABASE_URL belum diisi (environment atau web/.env.local, lihat .env.example).");
   process.exit(1);
 }
 
@@ -24,6 +26,8 @@ const dir = path.resolve(import.meta.dirname, "../supabase/migrations");
 const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {}, prepare: false });
 
 try {
+  // Dua run bersamaan (mis. workflow dua PR ke database preview) mengantre di sini.
+  await sql`select pg_advisory_lock(hashtext('soslay:db-migrate'))`;
   const [{ hasTable }] = await sql`select to_regclass('public.schema_migrations') is not null as "hasTable"`;
   if (!hasTable) {
     const [{ hasSchema }] = await sql`select to_regclass('public.profiles') is not null as "hasSchema"`;
