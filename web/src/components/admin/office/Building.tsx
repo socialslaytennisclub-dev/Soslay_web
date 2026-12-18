@@ -52,14 +52,31 @@ function Scope({ id, children }: { id: string; children: ReactNode }) {
 // ── Dinding ──────────────────────────────────────────────────────────────────
 type Seg = [number, number, number, number]; // x0, z0, x1, z1 (sejajar sumbu)
 
-function SolidWall({ seg, h = 3 }: { seg: Seg; h?: number }) {
+/** Tebal dinding padat; tiap ujung dipanjangkan setengahnya supaya pojok tertutup. */
+const WALL_T = 0.28;
+
+/**
+ * Dinding padat. Ujungnya dipanjangkan setengah tebal supaya pojok tertutup — kecuali ujung di `open`, tempat
+ * dinding ini menyambung lurus dengan dinding lain (kalau keduanya dipanjangkan, bagian yang bertumpuk punya
+ * permukaan sebidang dan berkedip / z-fighting). Dinding arah z sedikit lebih tebal & tinggi dari dinding arah x,
+ * jadi di pojok siku permukaannya tidak pernah persis sebidang.
+ */
+function SolidWall({ seg, h = 3, open }: { seg: Seg; h?: number; open?: "start" | "end" | "both" }) {
   const [x0, z0, x1, z1] = seg;
-  const t = 0.28;
   const horiz = z0 === z1;
+  const e = horiz ? 0 : 0.004;
+  const t = WALL_T + e;
+  const hh = h + e;
+  // Perpanjangan tiap ujung (start = sisi x0/z0, end = sisi x1/z1), searah segmen.
+  const a = open === "start" || open === "both" ? 0 : WALL_T / 2;
+  const b = open === "end" || open === "both" ? 0 : WALL_T / 2;
+  const dir = Math.sign(horiz ? x1 - x0 : z1 - z0) || 1;
+  const len = Math.abs(horiz ? x1 - x0 : z1 - z0) + a + b;
+  const mid = ((horiz ? x0 + x1 : z0 + z1) + dir * (b - a)) / 2;
   return (
     <Box
-      p={[(x0 + x1) / 2, h / 2, (z0 + z1) / 2]}
-      s={horiz ? [Math.abs(x1 - x0) + t, h, t] : [t, h, Math.abs(z1 - z0) + t]}
+      p={horiz ? [mid, hh / 2, z0] : [x0, hh / 2, mid]}
+      s={horiz ? [len, hh, t] : [t, hh, len]}
       c={C.white}
     />
   );
@@ -708,7 +725,7 @@ export function Building({ agents, onRoom, courtLights, padelLights, store }: Bu
         <Box p={[-3, -0.1, 0]} s={[34.4, 0.2, 28.4]} c={C.floor} cast={false} />
         <LowWall seg={[-3.8, 14, 3, 14]} />
         <LowWall seg={[14, -2, 14, 2]} />
-        <SolidWall seg={[-20, 6, -20, 8]} />
+        <SolidWall seg={[-20, 6, -20, 8]} open="both" />
         <Plant p={[-1.2, 10.5]} s={1.1} />
         <Plant p={[2.2, 12.8]} s={1.2} />
         <Plant p={[-2.6, -4]} s={1} />
@@ -716,12 +733,13 @@ export function Building({ agents, onRoom, courtLights, padelLights, store }: Bu
 
       <Scope id="produk">
         <Floor rect={R.produk.rect} c={C.tile} />
-        <SolidWall seg={[-20, -14, -9, -14]} />
-        <SolidWall seg={[-20, -14, -20, -5]} />
+        <SolidWall seg={[-20, -14, -9, -14]} open="end" />
+        <SolidWall seg={[-20, -14, -20, -5]} open="end" />
         <SolidWall seg={[-9, -14, -9, -7.4]} h={2.6} />
         <SolidWall seg={[-9, -5.8, -9, -5]} h={2.6} />
-        {/* Ambang atas pintu Produk ↔ Development: tiang pendek menyatu dengan dinding, tidak berdiri sendiri. */}
-        <Box p={[-9, 2.35, -6.6]} s={[0.28, 0.5, 1.6]} c={C.white} />
+        {/* Ambang atas pintu Produk ↔ Development: mengisi celah di antara ujung dinding (yang sudah dipanjangkan
+            setengah tebal dinding), tidak bertumpuk — tumpukan permukaan sebidang berkedip (z-fighting). */}
+        <Box p={[-9, 2.35, -6.6]} s={[0.28, 0.5, 1.6 - WALL_T]} c={C.white} />
         {/* Dinding kaca ke Operasional dengan bukaan pintu (model sama dengan pintu Development) */}
         <GlassWall seg={[-20, -5, PRODUK_DOOR.x0, -5]} />
         <GlassWall seg={[PRODUK_DOOR.x1, -5, -9, -5]} />
@@ -734,7 +752,7 @@ export function Building({ agents, onRoom, courtLights, padelLights, store }: Bu
 
       <Scope id="development">
         <Floor rect={R.development.rect} c={C.tile} />
-        <SolidWall seg={[-9, -14, 2, -14]} />
+        <SolidWall seg={[-9, -14, 2, -14]} open="both" />
         <GlassWall seg={[-9, -5, -1.6, -5]} />
         <GlassWall seg={[0.4, -5, 2, -5]} />
         <Desks room="development" agents={agents} />
@@ -746,7 +764,7 @@ export function Building({ agents, onRoom, courtLights, padelLights, store }: Bu
       <Scope id="townhall">
         <Floor rect={R.townhall.rect} c="#ecebe6" />
         {/* Tembok belakang lebih tinggi dari layar presentasi (atas layar 3,6) */}
-        <SolidWall seg={[2, -14, 14, -14]} h={3.9} />
+        <SolidWall seg={[2, -14, 14, -14]} h={3.9} open="start" />
         <SolidWall seg={[2, -14, 2, -2]} h={2.6} />
         <SolidWall seg={[14, -14, 14, -2]} h={2.6} />
         <GlassWall seg={[2, -2, 3.2, -2]} />
@@ -772,9 +790,9 @@ export function Building({ agents, onRoom, courtLights, padelLights, store }: Bu
       <Scope id="operasional">
         <Floor rect={R.operasional.rect} c={C.floor} />
         {/* Dinding barat dengan pintu tembus ke entertainment room */}
-        <SolidWall seg={[-20, -5, -20, FUN_DOOR.z0]} />
-        <SolidWall seg={[-20, FUN_DOOR.z1, -20, 6]} />
-        <Box p={[-20, 2.7, (FUN_DOOR.z0 + FUN_DOOR.z1) / 2]} s={[0.28, 0.6, FUN_DOOR.z1 - FUN_DOOR.z0]} c={C.white} />
+        <SolidWall seg={[-20, -5, -20, FUN_DOOR.z0]} open="start" />
+        <SolidWall seg={[-20, FUN_DOOR.z1, -20, 6]} open="end" />
+        <Box p={[-20, 2.7, (FUN_DOOR.z0 + FUN_DOOR.z1) / 2]} s={[0.28, 0.6, FUN_DOOR.z1 - FUN_DOOR.z0 - WALL_T]} c={C.white} />
         <GlassWall seg={[-20, 6, -6, 6]} />
         <Desks room="operasional" agents={agents} />
         <Plant p={[-19.2, -4.3]} />
@@ -799,7 +817,7 @@ export function Building({ agents, onRoom, courtLights, padelLights, store }: Bu
 
       <Scope id="lobi">
         <Floor rect={R.lobi.rect} c={C.floor} />
-        <SolidWall seg={[-20, 8, -20, 14]} />
+        <SolidWall seg={[-20, 8, -20, 14]} open="start" />
         <SolidWall seg={[-20, 8, -6, 8]} h={2.4} />
         <LowWall seg={[-20, 14, -6.2, 14]} />
         {/* Pintu kaca */}
