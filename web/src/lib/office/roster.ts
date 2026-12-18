@@ -55,7 +55,7 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     role: "PA pribadi owner",
     roleShort: "PA pribadi",
     room: "owner",
-    channels: ["arya-personal-asistant"],
+    channels: ["sarah-pa-pribadi"],
     channelUrl: "https://claude.ai/messages/chan_014QM5AS4q2APVTqZrbzeQ97",
     active: true,
     routine: [{ at: "07:00", task: "Cek transaksi BCA pribadi hari kemarin — hanya membaca dan melapor, tidak mencatat atau mengubah apa pun" }],
@@ -88,10 +88,11 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
   {
     id: "ara",
     name: "Ara",
-    role: "PA Social Slay",
+    role: "PA Social Slay & community manager",
     roleShort: "PA Slay",
-    room: "operasional",
-    channels: ["social-slay"],
+    // Sejak 18 Des 2026 di ruang owner (meja kanan, dekat Sarah).
+    room: "owner",
+    channels: ["ara-pa-slay"],
     channelUrl: "https://claude.ai/messages/chan_012wh4DnJWyeo7irpVVNgzT2",
     active: true,
     routine: [
@@ -134,13 +135,49 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     },
   },
   {
+    // id tetap "dinan" (dipakai office_status & routine); nama tampil sejak Des 2026: Wanda.
+    id: "dinan",
+    name: "Wanda",
+    role: "PA NVG",
+    roleShort: "PA NVG",
+    // Sejak 18 Des 2026 di ruang owner (meja kanan, dekat Sarah).
+    room: "owner",
+    channels: ["wanda-pa-nvg"],
+    channelUrl: "https://claude.ai/messages/chan_01KXXiiYguhM595CwabhFqYz",
+    active: true,
+    look: {
+      skin: "#f6cfb3",
+      hair: "#7a3f24",
+      hairStyle: "long",
+      shirt: "#6b1f24",
+      pants: "#1d1b1e",
+      prop: "calendar",
+      avatar: "/office/avatars/wanda.png",
+      model: {
+        url: "/office/characters/wanda.glb",
+        // Berdiri = Listening_Gesture; duduk di meja = Chair_Sit_Idle_F; meeting & town hall = Sit_Thumbs_Up_Right; pesta = Hip_Hop_Dance_4.
+        clips: {
+          idle: "Listening_Gesture",
+          walk: "Walking",
+          sit: "Chair_Sit_Idle_F",
+          sit_meeting: "Sit_Thumbs_Up_Right",
+          sit_down: "Look_Back_and_Sit",
+          stand_up: "Sit_to_Stand_Transition_F",
+          dance: "Hip_Hop_Dance_4",
+        },
+        // Bagian diam di awal/akhir transisi dibuang (dari kurva pinggul) supaya langsung bergerak.
+        trim: { sit_down: [0.15, 1.7], stand_up: [1.0, 3.4] },
+      },
+    },
+  },
+  {
     id: "kira",
     name: "Kira",
     role: "Konten spesialis",
     roleShort: "Konten",
     room: "operasional",
-    channels: ["slay-marketing-konten"],
-    channelUrl: null,
+    channels: ["kira-konten-spesialis"],
+    channelUrl: "https://claude.ai/messages/chan_018yHoiWxCHnotwpw7UkVLTM",
     active: true,
     look: {
       skin: "#f6d2b8",
@@ -171,48 +208,13 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     },
   },
   {
-    // id tetap "dinan" (dipakai office_status & routine); nama tampil sejak Des 2026: Wanda.
-    id: "dinan",
-    name: "Wanda",
-    role: "PA NVG",
-    roleShort: "PA NVG",
-    room: "operasional",
-    channels: ["nvg"],
-    channelUrl: null,
-    active: true,
-    look: {
-      skin: "#f6cfb3",
-      hair: "#7a3f24",
-      hairStyle: "long",
-      shirt: "#6b1f24",
-      pants: "#1d1b1e",
-      prop: "calendar",
-      avatar: "/office/avatars/wanda.png",
-      model: {
-        url: "/office/characters/wanda.glb",
-        // Berdiri = Listening_Gesture; duduk di meja = Chair_Sit_Idle_F; meeting & town hall = Sit_Thumbs_Up_Right; pesta = Hip_Hop_Dance_4.
-        clips: {
-          idle: "Listening_Gesture",
-          walk: "Walking",
-          sit: "Chair_Sit_Idle_F",
-          sit_meeting: "Sit_Thumbs_Up_Right",
-          sit_down: "Look_Back_and_Sit",
-          stand_up: "Sit_to_Stand_Transition_F",
-          dance: "Hip_Hop_Dance_4",
-        },
-        // Bagian diam di awal/akhir transisi dibuang (dari kurva pinggul) supaya langsung bergerak.
-        trim: { sit_down: [0.15, 1.7], stand_up: [1.0, 3.4] },
-      },
-    },
-  },
-  {
     id: "cindy",
     name: "Cindy",
-    role: "Konten kreator Arya",
+    role: "Konten kreator & video editor",
     roleShort: "Konten kreator",
     room: "operasional",
-    channels: ["arya-content-specialist"],
-    channelUrl: null,
+    channels: ["cindy-konten-kreator"],
+    channelUrl: "https://claude.ai/messages/chan_019AWjrLkGqHPDoLeNW13A2L",
     active: true,
     look: {
       avatar: "/office/avatars/cindy.png",
@@ -246,36 +248,48 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     },
   },
   {
-    id: "dito",
-    name: "Dito",
-    role: "Graphic designer",
-    roleShort: "Desainer",
+    // Menggantikan Dito (belum pernah aktif) di mejanya. Karakter chibi bawaan dulu (belum ada GLB).
+    id: "dinda",
+    name: "Dinda",
+    role: "Partnership",
+    roleShort: "Partnership",
     room: "operasional",
-    channels: [],
-    channelUrl: null,
-    active: false,
-    look: { skin: "#e8b48a", hair: "#2a2420", hairStyle: "short", shirt: "#4f8a6b", pants: "#2b2f3f", prop: "tablet" },
+    channels: ["dinda-partnership"],
+    channelUrl: "https://claude.ai/messages/chan_01PqDyNej9rfW3oan2BVhDPh",
+    active: true,
+    look: { skin: "#f3cba8", hair: "#3a2219", hairStyle: "ponytail", shirt: "#c9707a", pants: "#2b2f3f", prop: "calendar" },
   },
   {
     id: "raka",
     name: "Raka",
-    role: "Video editor",
-    roleShort: "Video editor",
+    role: "Marketing lead",
+    roleShort: "Marketing lead",
     room: "operasional",
-    channels: [],
-    channelUrl: null,
-    active: false,
+    channels: ["raka-marketing-lead"],
+    channelUrl: "https://claude.ai/messages/chan_01HXC9rSQygcUN4xGWrgPPpw",
+    active: true,
     look: { skin: "#dba67c", hair: "#1b1716", hairStyle: "side", shirt: "#3b3b46", pants: "#22242e", prop: "monitors" },
   },
   {
-    // Tugas & channel menyusul.
+    // Di meja bekas Ara (Ara pindah ke ruang owner). Karakter chibi bawaan dulu (belum ada GLB).
+    id: "luna",
+    name: "Luna",
+    role: "Photo Editor",
+    roleShort: "Photo editor",
+    room: "operasional",
+    channels: ["luna-photo-editor"],
+    channelUrl: "https://claude.ai/messages/chan_012X5qT41oXxpbSbGEjApyLX",
+    active: true,
+    look: { skin: "#f6d3b6", hair: "#2b1d18", hairStyle: "bob", shirt: "#2f5d73", pants: "#1f2229", glasses: true, prop: "laptop" },
+  },
+  {
     id: "nadia",
     name: "Nadia",
     role: "Product Manager",
     roleShort: "PM",
     room: "produk",
-    channels: [],
-    channelUrl: null,
+    channels: ["nadia-product-manager"],
+    channelUrl: "https://claude.ai/messages/chan_01WDTmjSoYHrHeAuMLGfhDPD",
     active: true,
     look: {
       avatar: "/office/avatars/nadia.png",
@@ -317,14 +331,14 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     },
   },
   {
-    // Karakter Angga yang lama. Tugas & channel menyusul (brief dari owner).
+    // Karakter Angga yang lama.
     id: "andy",
     name: "Andy",
     role: "Product designer",
     roleShort: "Product designer",
     room: "produk",
-    channels: [],
-    channelUrl: null,
+    channels: ["andy-product-designer"],
+    channelUrl: "https://claude.ai/messages/chan_01Vac2N8SgK4mx9U9i3UHNGP",
     active: true,
     look: {
       avatar: "/office/avatars/andy.png",
@@ -358,14 +372,13 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     },
   },
   {
-    // Tugas & aturan kerjanya menyusul (sedang disusun owner); channel steve-tech-lead.
     id: "steve",
     name: "Steve",
     role: "Tech Lead",
     roleShort: "Tech Lead",
     room: "development",
     channels: ["steve-tech-lead"],
-    channelUrl: null,
+    channelUrl: "https://claude.ai/messages/chan_01EcFfXwYupAGTbM1qSWKzTB",
     active: true,
     look: {
       avatar: "/office/avatars/steve.png",
@@ -415,7 +428,7 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     roleShort: "Developer",
     room: "development",
     channels: ["arif-developer"],
-    channelUrl: null,
+    channelUrl: "https://claude.ai/messages/chan_018MoagZhnnuVKmMpjcmcTUf",
     active: true,
     duties: [
       "Mengerjakan tiket dari Steve lewat Claude Code (/fitur)",
@@ -454,14 +467,13 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     },
   },
   {
-    // Tugas & channel menyusul.
     id: "putri",
     name: "Putri",
     role: "QA Engineer",
     roleShort: "QA Engineer",
     room: "development",
-    channels: [],
-    channelUrl: null,
+    channels: ["putri-qa-engineer"],
+    channelUrl: "https://claude.ai/messages/chan_016nTubxEF8eZ63ewhbwttQC",
     active: true,
     look: {
       avatar: "/office/avatars/putri.png",

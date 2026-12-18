@@ -67,12 +67,14 @@ export type Desk = { id: string; room: RoomId; x: number; z: number; big?: boole
 
 export const DESKS: Desk[] = [
   { id: "angga", room: "owner", x: 7.2, z: 9, big: true },
+  // Meja PA berderet di sisi kanan ruang owner (Sarah, Ara, Wanda); jalannya lewat lorong OWNER_LANE_X di kirinya.
   { id: "sarah", room: "owner", x: 11.6, z: 10 },
-  { id: "ara", room: "operasional", x: -16.5, z: -1.5 },
+  { id: "ara", room: "owner", x: 11.6, z: 7.4 },
+  { id: "dinan", room: "owner", x: 11.6, z: 4.8 },
+  { id: "luna", room: "operasional", x: -16.5, z: -1.5 },
   { id: "kira", room: "operasional", x: -12, z: -1.5 },
-  { id: "dinan", room: "operasional", x: -7.5, z: -1.5 },
   { id: "cindy", room: "operasional", x: -16.5, z: 3.6 },
-  { id: "dito", room: "operasional", x: -12, z: 3.6 },
+  { id: "dinda", room: "operasional", x: -12, z: 3.6 },
   { id: "raka", room: "operasional", x: -7.5, z: 3.6 },
   { id: "nadia", room: "produk", x: -16.5, z: -9 },
   { id: "andy", room: "produk", x: -12, z: -9 },
@@ -88,14 +90,20 @@ export const deskSeat = (d: Desk): Vec2 => [d.x, d.z - (d.big ? 1.3 : 1.0)];
 /** Ruang kerja dengan lorong di antara baris meja (pindah antar meja cukup lewat lorong itu). */
 const AISLE_ROOMS: RoomId[] = ["operasional", "produk", "development"];
 
+/** Ruang owner: lorong antara meja owner (x ≤ 8,6) dan deret meja PA (x ≥ 10,55), lalu ke pintu (z 6,6). */
+const OWNER_LANE_X = 9.7;
+const OWNER_DOOR_Z = 6.6;
+/** Dari dalam ruang owner keluar pintu ke HUB. */
+const OWNER_DOOR_PATH: Vec2[] = [[4.2, OWNER_DOOR_Z], [2, OWNER_DOOR_Z], HUB];
+
 /** Titik dari depan meja sampai HUB, per ruangan. */
-function roomToHub(room: RoomId, seat: Vec2): Vec2[] {
-  const [sx, sz] = seat;
-  switch (room) {
+function roomToHub(desk: Desk): Vec2[] {
+  const [sx, sz] = deskSeat(desk);
+  switch (desk.room) {
     case "operasional":
       return [[sx + 1.4, sz], [sx + 1.4, OPS_AISLE_Z], CORRIDOR, HUB];
     case "owner":
-      return [[sx - 1.8, sz], [4.2, 6.6], [2, 6.6], HUB];
+      return desk.big ? [[sx - 1.8, sz], ...OWNER_DOOR_PATH] : [[OWNER_LANE_X, sz], [OWNER_LANE_X, OWNER_DOOR_Z], ...OWNER_DOOR_PATH];
     case "produk": {
       // Lewat pintu ke Operasional, lalu lorong Operasional ke koridor.
       const door = (PRODUK_DOOR.x0 + PRODUK_DOOR.x1) / 2;
@@ -368,12 +376,15 @@ const meetingSide = (i: number, r: number): Vec2 => {
   return [MEETING_CENTER[0] + Math.sin(a) * r, MEETING_CENTER[1] + Math.cos(a) * r];
 };
 
+/** Ruang owner keluar lewat kiri meja: dari samping kanan kursi memutar di belakang kursi (tidak menembusnya). */
+const behindVisit = (desk: Desk, v: Vec2): Vec2 => [v[0], deskSeat(desk)[1] - 0.9];
+
 function toHub(p: Place): Vec2[] {
   switch (p.kind) {
     case "out":
       return [OUT, DOOR, GREET, LOBBY_EXIT, HUB];
     case "desk":
-      return [deskSeat(p.desk), ...roomToHub(p.desk.room, deskSeat(p.desk))];
+      return [deskSeat(p.desk), ...roomToHub(p.desk)];
     case "townhall": {
       const s = townhallSeat(p.seat);
       return [s, [8.15, s[1]], [8.15, -3], [4, -1.2], CORRIDOR, HUB];
@@ -385,8 +396,13 @@ function toHub(p: Place): Vec2[] {
       return [...receptionPath(p.spot), LOBBY_EXIT, HUB];
     case "mingle":
       return [mingleSpot(p.spot), ...toHub({ kind: "lobby", spot: p.spot }).slice(1)];
-    case "visit":
-      return [visitSpot(p.desk, p.owner), ...roomToHub(p.desk.room, deskSeat(p.desk))];
+    case "visit": {
+      const v = visitSpot(p.desk, p.owner);
+      if (p.desk.room !== "owner") return [v, ...roomToHub(p.desk)];
+      const back = behindVisit(p.desk, v);
+      const hub = roomToHub(p.desk).slice(1);
+      return [v, back, ...(p.desk.big ? [] : [[OWNER_LANE_X, back[1]] as Vec2]), ...hub];
+    }
     case "runway":
       return [RUNWAY[p.spot], [8.15, -3], [4, -1.2], CORRIDOR, HUB];
     case "dance": {
@@ -409,7 +425,7 @@ function toHub(p: Place): Vec2[] {
       // Masuk/keluar lewat celah di sebelah kiri kursi (antar kursi), bukan dari belakang sandaran.
       const s = ownerGuestSeat(p.seat);
       const side = s[0] - 0.65;
-      return [s, [side, s[1]], [side, OWNER_AISLE_Z], [4.6, OWNER_AISLE_Z], [4.2, 6.6], [2, 6.6], HUB];
+      return [s, [side, s[1]], [side, OWNER_AISLE_Z], [4.6, OWNER_AISLE_Z], ...OWNER_DOOR_PATH];
     }
     case "cafe": {
       // Keluar lewat pintu depan, lalu menyusuri lorong di depan baris mejanya.
@@ -436,14 +452,24 @@ function toHub(p: Place): Vec2[] {
 /** Titik lewat depan resepsionis (sama dengan GREET, tapi bukan GREET supaya tidak memicu lambaian). */
 const GREET_PASS: Vec2 = [GREET[0], GREET[1]];
 
-/** Jalan pintas di dalam ruang owner: meja Sarah ↔ kursi tamu, tanpa keluar ruangan. */
+/** Jalan pintas di dalam ruang owner (tanpa lewat pintu): meja PA ↔ kursi tamu, dan owner ↔ mampir ke meja PA. */
 function ownerRoomRoute(from: Place, to: Place): Vec2[] | null {
+  const own = from.kind === "desk" ? from : to.kind === "desk" ? to : null;
+  const pa = from.kind === "visit" ? from : to.kind === "visit" ? to : null;
+  if (own?.desk.big && own.desk.room === "owner" && pa && pa.desk.room === "owner" && !pa.desk.big) {
+    // Dari kursi owner lurus ke lorong, menyusuri lorong, lalu memutar di belakang kursi PA ke sampingnya.
+    const seat = deskSeat(own.desk);
+    const v = visitSpot(pa.desk, pa.owner);
+    const back = behindVisit(pa.desk, v);
+    const path: Vec2[] = [seat, [OWNER_LANE_X, seat[1]], [OWNER_LANE_X, back[1]], back, v];
+    return from === own ? path : path.reverse();
+  }
   const desk = from.kind === "desk" ? from : to.kind === "desk" ? to : null;
   const chat = from.kind === "ownerchat" ? from : to.kind === "ownerchat" ? to : null;
   if (!desk || !chat || desk.desk.room !== "owner" || desk.desk.big) return null;
   const seat = deskSeat(desk.desk);
   const guest = ownerGuestSeat(chat.seat);
-  const gap = 9.7; // celah antara meja owner dan meja PA
+  const gap = OWNER_LANE_X;
   // Masuk kursi tamu lewat celah di sebelah kirinya (bukan dari belakang sandaran).
   const side = guest[0] - 0.65;
   const path: Vec2[] = [seat, [gap, seat[1]], [gap, OWNER_AISLE_Z], [side, OWNER_AISLE_Z], [side, guest[1]], guest];

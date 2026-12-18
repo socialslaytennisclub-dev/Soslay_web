@@ -34,7 +34,7 @@ import {
 import dynamic from "next/dynamic";
 import { Component, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
-import { OFF_EXPIRED_BUBBLE, STATUS_LABEL, SMALL_MEETING_MAX, offExpired, ownerChatActive, ownerMeetingActive, wibDay, type AgentStatus, type OfficeAgent, type OfficeAgentStatus, type OfficeData, type OfficeSession, type RoomId } from "@/lib/office/types";
+import { OFF_EXPIRED_BUBBLE, STATUS_LABEL, SMALL_MEETING_MAX, mainChatActive, offExpired, ownerChatActive, ownerMeetingActive, wibDay, type AgentStatus, type OfficeAgent, type OfficeAgentStatus, type OfficeData, type OfficeSession, type RoomId } from "@/lib/office/types";
 import type { Pose } from "./Chibi";
 import { CAFE_SEATS, DANCE_SPOTS, DANCE_STAGE_SPOTS, DESKS, FUN_SEATS, LOBBY_SPOTS, funActivity, MEETING_CENTER, PADEL, ROOMS, ROOM_ORDER, TOWNHALL_STAGE, rectCenter, type Place } from "./layout";
 import { daylight, hash, lunchBreak, overtimeReasons, type BreakSpot, presentAgents, scheduledArrival, waitsForOwner, wibClock, wibMinutes, type OvertimeReason } from "./schedule";
@@ -198,7 +198,7 @@ function shuffle<T>(xs: T[], rnd: () => number): T[] {
   return a;
 }
 
-export type DemoScenes = { chat: string[]; meeting: string[]; party?: boolean; stand?: string[]; cafe?: string[]; fun?: string[]; off?: string[]; topic: string | null; seconds: number };
+export type DemoScenes = { chat: string[]; meeting: string[]; party?: boolean; mainChat?: boolean; stand?: string[]; cafe?: string[]; fun?: string[]; off?: string[]; topic: string | null; seconds: number };
 
 /** Meeting dengan owner yang sedang berjalan: peserta (tanpa owner), topik, dan ruangannya. */
 type ActiveMeeting = { ids: string[]; topic: string | null; big: boolean; ownerId: string | null };
@@ -299,7 +299,7 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
   const minutes = ready ? wibMinutes(now) : 12 * 60;
 
   // Adegan demo (hanya di mode demo): ngobrol / meeting dengan owner selama demoScenes.seconds detik.
-  const demoActive = Boolean(data.demo && demoScenes && (demoScenes.chat.length || demoScenes.meeting.length || demoScenes.cafe?.length || demoScenes.fun?.length || demoScenes.off?.length || demoScenes.party));
+  const demoActive = Boolean(data.demo && demoScenes && (demoScenes.chat.length || demoScenes.meeting.length || demoScenes.cafe?.length || demoScenes.fun?.length || demoScenes.off?.length || demoScenes.party || demoScenes.mainChat));
   useEffect(() => {
     if (!ready || !demoActive || !demoScenes) return;
     const on = setTimeout(() => {
@@ -328,6 +328,10 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
     }
     return ids;
   }, [data.agents, statuses, tick, demoOn, demoScenes]);
+  // Owner ngobrol di channel Everything → Mia menemani di samping meja owner (lihat mia.ts).
+  const mainChat = Boolean((tick && mainChatActive(data.ownerMainChatAt, tick)) || (demoOn && demoScenes?.mainChat));
+  /** Owner sedang ditemani ngobrol (pegawai atau Mia): harus ada di kantor dan tidak keliling. */
+  const ownerBusy = chatting.size > 0 || mainChat;
   const ownerMeet = useMemo<ActiveMeeting | null>(() => {
     const fromData = tick && ownerMeetingActive(data.ownerMeeting, tick) ? data.ownerMeeting : null;
     const raw = demoOn && demoScenes?.meeting.length ? { participants: demoScenes.meeting, topic: demoScenes.topic } : fromData;
@@ -341,14 +345,14 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
     const s = new Set(chatting);
     // Owner ikut hadir saat ada yang ngobrol dengannya (mis. malam hari), supaya tidak ngobrol di meja kosong.
     const ownerId = data.agents.find((a) => a.owner && a.active)?.id;
-    if (chatting.size && ownerId) s.add(ownerId);
+    if (ownerBusy && ownerId) s.add(ownerId);
     if (demoOn) [...(demoScenes?.cafe ?? []), ...(demoScenes?.fun ?? [])].forEach((id) => s.add(id));
     if (ownerMeet) {
       ownerMeet.ids.forEach((id) => s.add(id));
       if (ownerMeet.ownerId) s.add(ownerMeet.ownerId);
     }
     return s;
-  }, [chatting, ownerMeet, data.agents, demoOn, demoScenes]);
+  }, [chatting, ownerBusy, ownerMeet, data.agents, demoOn, demoScenes]);
   // Kunci per 15 detik jam halaman → jadwal dihitung ulang tanpa merender scene tiap detik.
   const minuteKey = Math.floor(minutes * 4);
   const present = useMemo(() => (ready ? presentAgents(data.agents, statuses, minuteKey / 4, forced) : new Set<string>()), [ready, data.agents, statuses, minuteKey, forced]);
@@ -461,7 +465,7 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
       if (owner && there?.kind === "desk" && target && map.get(owner.id)?.kind === "desk") map.set(owner.id, { kind: "visit", desk: target, owner: true });
       // Pegawai tidak di mejanya (atau owner sibuk) → tetap dia yang datang ke ruang owner.
       else map.set(ownerGoes, { kind: "ownerchat", seat: guest++ });
-    } else if (owner && !chatting.size && map.get(owner.id)?.kind === "desk") {
+    } else if (owner && !ownerBusy && map.get(owner.id)?.kind === "desk") {
       // Tidak sedang ditemani ngobrol di ruangannya → sesekali keliling: per slot ROAM_SLOT menit, kadang mampir ke 1–3 pegawai yang lagi di mejanya
       // (masing-masing ±ROAM_VISIT menit), berdiri di sebelahnya dengan gestur ngobrol.
       const m = minuteKey / 4;
@@ -478,8 +482,8 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
       }
     }
     return map;
-  }, [data.agents, present, gathered, party, meeting, ownerMeet, chatting, lunch, ownerGoes, minuteKey, day]);
-  const mia = useMia({ present: miaPresent, party: party !== null, places, agents: data.agents, store });
+  }, [data.agents, present, gathered, party, meeting, ownerMeet, chatting, ownerBusy, lunch, ownerGoes, minuteKey, day]);
+  const mia = useMia({ present: miaPresent, party: party !== null, mainChat, places, agents: data.agents, store });
 
   const poses = useMemo(() => {
     const map = new Map<string, Pose>();
@@ -1411,6 +1415,7 @@ function miaActivity(mia: MiaState, present: boolean, minutes: number) {
     case "mingle":
       return "Ngobrol di lobi";
     case "visit":
+      if (mia.place.owner) return "Menemani owner ngobrol di Everything";
       return mia.pose === "confused" ? "Menghampiri meja pegawai" : "Keliling kantor";
     case "ownerchat":
       return "Ngobrol sama owner";
