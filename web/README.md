@@ -90,3 +90,33 @@ Link preview dari tiap PR memakai **database Supabase terpisah** (data contoh), 
    - `PREVIEW_SUPABASE_REF` = *Reference ID* project **preview** (Supabase → Project Settings → General; 20 huruf/angka, bukan password).
    - `PRODUCTION_SUPABASE_REF` = *Reference ID* project **production** (tempat yang sama di project production).
 7. Redeploy salah satu PR, buka link preview-nya, login admin, buka `/admin/kantor`.
+
+## Rilis ke database live (`npm run rilis:live`)
+
+Untuk PR yang punya migrasi database. Dijalankan **owner** dari laptop, di folder `web/`, **sebelum** merge PR:
+
+```bash
+npm run rilis:live -- <nama-branch-PR>
+```
+
+Yang terjadi, tiap langkah ditandai ✓ / ✗ (berhenti di langkah yang gagal):
+1. Kode branch PR diambil dari GitHub (berhenti kalau ada perubahan file yang belum di-commit, branch tidak ada, belum login GitHub, atau PR mengubah file migrasi lama).
+2. Database live di-backup ke `web/backups/live-<tanggal>_<jam>.dump` (folder ini tidak ikut ke GitHub), lalu dicek tidak kosong. Backup gagal/kosong → migrasi tidak jalan.
+3. Ringkasan (branch, migrasi yang belum terpasang di live, file backup) → ketik `YA` untuk lanjut; jawaban lain = batal, database tidak berubah.
+4. Migrasi dijalankan dengan script migrasi yang sudah ada (`db:migrate`), lalu: **merge PR di GitHub** dan kembali ke main (`git switch main && git pull`).
+
+Tidak ada migrasi yang belum terpasang → tetap di-backup, langsung merge.
+
+- Alamat database diambil dari `DATABASE_URL` di `web/.env.local` (= database live). Alamat & password tidak pernah tampil di layar.
+- Butuh **pg_dump / pg_restore** (PostgreSQL client) dengan versi ≥ versi database Supabase (Supabase → Project Settings → Infrastructure). Belum terpasang atau versinya lebih lama → perintah berhenti dan menampilkan cara memasangnya (Mac: `brew install postgresql@17`).
+- Backup = semua tabel aplikasi (schema `public`: member, activity, keuangan, dll.). Akun login (Supabase Auth) tidak ikut — migrasi kita tidak mengubah datanya.
+- **Backup berisi data member**: jangan dibagikan. Folder `web/backups/` makin besar tiap rilis → hapus file lama secara manual (mis. simpan 5 terakhir).
+
+### Restore (hanya owner, manual — tidak pernah otomatis)
+Hanya kalau migrasi merusak data, dan sebaiknya didampingi developer.
+1. Cek isi backup: `pg_restore --list backups/live-<tanggal>_<jam>.dump`
+2. Kembalikan tabel aplikasi (menimpa isi schema `public` dengan isi backup; alamat = *Connection string* Supabase mode Session pooler). Berjalan **semua atau tidak sama sekali**: kalau ada error, database tidak berubah.
+   ```bash
+   pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction --exit-on-error --dbname="<alamat database>" backups/live-<tanggal>_<jam>.dump
+   ```
+   Error "cannot drop … because other objects depend on it" berarti ada objek di luar backup (mis. trigger pendaftaran member di Supabase Auth) yang bergantung pada tabel/fungsi itu → kabari developer untuk langkah khusus. Setelah berhasil, buka admin dan cek datanya.

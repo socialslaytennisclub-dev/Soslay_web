@@ -16,6 +16,7 @@
     "db:seed:check": "node scripts/check-seed.mjs",
     "db:setup": "node scripts/db-setup.mjs",
     "db:migrate": "node scripts/db-migrate.mjs",
+    "rilis:live": "node scripts/rilis-live.mjs",
     "smoke": "node scripts/smoke-test.mjs"
   },
   "dependencies": {
