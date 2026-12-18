@@ -95,6 +95,7 @@ type LiveData = {
   updatedAt: string | null;
   mainChannelUrl: string | null;
   ownerMeeting: OwnerMeeting | null;
+  ownerMainChatAt: string | null;
 };
 
 /** Ada database (Supabase + service role)? Tanpa itu modul memakai status contoh (demo lokal). */
@@ -105,11 +106,13 @@ async function loadLive(): Promise<LiveData | null> {
   const db = createSupabaseAdminClient();
   if (!db) return null;
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const [agentsRes, statusRes, logRes, settingRes] = await Promise.all([
+  const [agentsRes, statusRes, logRes, settingRes, mainChatRes] = await Promise.all([
     db.from("office_agents").select("id,name,role,role_short,room,channels,channel_url,active,is_owner").order("sort"),
     db.from("office_status").select("agent_id,status,bubble,counts,summary,overtime,overtime_since,meeting,owner_chat_at,updated_at,source"),
     db.from("office_status_log").select("agent_id,at,status,bubble").gte("at", since).order("at", { ascending: false }).limit(200),
     db.from("office_settings").select("main_channel_url,owner_meeting").maybeSingle(),
+    // Terpisah: kolom main_chat_at baru (migrasi 20261218040000); belum ada → abaikan tanpa mengganggu pengaturan lain.
+    db.from("office_settings").select("main_chat_at").maybeSingle(),
   ]);
   // Tabel belum dipasang (migrasi belum dijalankan) → pakai data bawaan.
   if (agentsRes.error || !agentsRes.data?.length) return null;
@@ -155,7 +158,8 @@ async function loadLive(): Promise<LiveData | null> {
   const setting = settingRes.data as { main_channel_url: string | null; owner_meeting: { participants?: string[]; topic?: string | null; updated_at?: string } | null } | null;
   const m = setting?.owner_meeting;
   const ownerMeeting = m?.participants?.length && m.updated_at ? { participants: m.participants, topic: m.topic ?? null, updatedAt: m.updated_at } : null;
-  return { agents, statuses, log, updatedAt, mainChannelUrl: setting?.main_channel_url ?? null, ownerMeeting };
+  const ownerMainChatAt = (mainChatRes.data as { main_chat_at: string | null } | null)?.main_chat_at ?? null;
+  return { agents, statuses, log, updatedAt, mainChannelUrl: setting?.main_channel_url ?? null, ownerMeeting, ownerMainChatAt };
 }
 
 /** Sesi padel: kategori "Padel Social" (slug social) atau judulnya menyebut padel. Selain itu tenis. */
@@ -216,6 +220,7 @@ export async function getOfficeData(): Promise<OfficeData> {
     sessions: sessions.upcoming,
     mainChannelUrl: live?.mainChannelUrl ?? null,
     ownerMeeting: live?.ownerMeeting ?? null,
+    ownerMainChatAt: live?.ownerMainChatAt ?? null,
     demo,
     generatedAt: now.toISOString(),
   };

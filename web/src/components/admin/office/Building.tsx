@@ -871,7 +871,7 @@ export function Building({ agents, onRoom, courtLights, padelLights, store }: Bu
         <Shelf p={[6.4, 2.5]} w={2.6} h={2.2} c="#3a3d44" />
         <Shelf p={[9.2, 2.5]} w={1.6} h={2.2} c="#3a3d44" />
         <Plant p={[4, 2.9]} s={1.1} />
-        <Plant p={[13.2, 2.9]} s={1.1} />
+        {/* Pojok kanan belakang dibiarkan kosong: jalur memutar di belakang kursi meja Wanda. */}
         <Plant p={[13.2, 13.1]} />
         <Plant p={[4, 13.1]} s={0.9} />
         <Box p={[12, 1.6, 2.2]} s={[1.2, 0.8, 0.05]} c="#f5f1e8" />

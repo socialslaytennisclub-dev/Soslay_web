@@ -8,14 +8,14 @@ import { DESKS, placeSeat, type Desk, type Place, type ReceptionSpot } from "./l
 import type { createStore } from "./store";
 
 type Store = ReturnType<typeof createStore>;
-type Act = "out" | ReceptionSpot | "visit" | "roam" | "owner" | "mingle" | "party" | "partyExit";
+type Act = "out" | ReceptionSpot | "visit" | "roam" | "owner" | "mingle" | "party" | "partyExit" | "mainChat";
 export type MiaState = { place: Place; pose: Pose };
 
 const OUT: Place = { kind: "out" };
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const pickOne = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
 /** Lama tinggal (detik) setelah sampai di tempatnya. */
-const DWELL: Record<Exclude<Act, "out" | "party" | "partyExit">, [number, number]> = {
+const DWELL: Record<Exclude<Act, "out" | "party" | "partyExit" | "mainChat">, [number, number]> = {
   inside: [40, 90],
   seat: [50, 100],
   mingle: [25, 45],
@@ -34,6 +34,13 @@ const CHOREO: ({ runway: number } | { pose: Pose; sec: number })[] = [
 ];
 const CHOREO_LOOP = 1;
 
+/** Meja owner bila owner sedang duduk di mejanya (bukan meeting / mampir ke meja lain), selain itu null. */
+function ownerDesk(places: Map<string, Place>, agents: OfficeAgent[]): Desk | null {
+  const owner = agents.find((a) => a.owner && a.active);
+  const p = owner ? places.get(owner.id) : undefined;
+  return p?.kind === "desk" ? p.desk : null;
+}
+
 /** Undian berbobot: [nilai, bobot][]. */
 function weighted<T>(opts: [T, number][]): T {
   const total = opts.reduce((n, [, w]) => n + w, 0);
@@ -47,13 +54,15 @@ function weighted<T>(opts: [T, number][]): T {
  * meja pegawai yang sedang kerja (bingung ±15 dtk), keliling ruangan kosong, atau ngobrol dengan owner.
  * Jam istirahat: sering menghampiri pegawai yang berdiri ngobrol di lobi (berdiri di sebelahnya, idle).
  * Saat dance party: catwalk masuk ke tengah depan town hall, joget bubble dance & dance pop di sana, lalu catwalk keluar.
+ * Saat owner ngobrol di channel Everything (mainChat) dan owner di mejanya: berdiri di samping meja owner (bukan di
+ * kursi tamu) sampai obrolan selesai, lalu kembali ke resepsionis. Dance party tetap didahulukan.
  */
-export function useMia({ present, party, places, agents, store }: { present: boolean; party: boolean; places: Map<string, Place>; agents: OfficeAgent[]; store: Store }): MiaState {
+export function useMia({ present, party, mainChat, places, agents, store }: { present: boolean; party: boolean; mainChat: boolean; places: Map<string, Place>; agents: OfficeAgent[]; store: Store }): MiaState {
   const [state, setState] = useState<MiaState>({ place: OUT, pose: "still" });
-  const inputs = useRef({ present, party, places, agents });
+  const inputs = useRef({ present, party, mainChat, places, agents });
   useEffect(() => {
-    inputs.current = { present, party, places, agents };
-  }, [present, party, places, agents]);
+    inputs.current = { present, party, mainChat, places, agents };
+  }, [present, party, mainChat, places, agents]);
   const run = useRef<{ act: Act; place: Place; arrivedAt: number | null; dwell: number; step: number; stepAt: number }>({
     act: "out",
     place: OUT,
@@ -85,7 +94,7 @@ export function useMia({ present, party, places, agents, store }: { present: boo
     const next = () => {
       const { places, agents } = inputs.current;
       const r = run.current;
-      const wasAway = r.act === "visit" || r.act === "roam" || r.act === "owner" || r.act === "mingle";
+      const wasAway = r.act === "visit" || r.act === "roam" || r.act === "owner" || r.act === "mingle" || r.act === "mainChat";
       // Jam istirahat: pegawai yang berdiri ngobrol di lobi (titik lobi yang terisi).
       const chatting = [...places.values()].flatMap((p) => (p.kind === "lobby" ? [p.spot] : []));
       if (r.act !== "mingle" && chatting.length && Math.random() < 0.55) return go("mingle", { kind: "mingle", spot: pickOne(chatting) }, "still");
@@ -99,8 +108,7 @@ export function useMia({ present, party, places, agents, store }: { present: boo
         if (p.desk.room !== "owner") working.push(p.desk);
       }
       const empty = DESKS.filter((d) => d.room !== "owner" && !taken.has(d.id));
-      const owner = agents.find((a) => a.owner && a.active);
-      const ownerAtDesk = owner && places.get(owner.id)?.kind === "desk";
+      const ownerAtDesk = Boolean(ownerDesk(places, agents));
       const guestFree = ![...places.values()].some((p) => p.kind === "ownerchat" && p.seat >= 2);
       const act = weighted<"lobby" | "visit" | "roam" | "owner">([
         ["lobby", 62],
@@ -115,7 +123,7 @@ export function useMia({ present, party, places, agents, store }: { present: boo
     };
 
     const id = setInterval(() => {
-      const { present, party, places } = inputs.current;
+      const { present, party, mainChat, places, agents } = inputs.current;
       const r = run.current;
       const now = Date.now();
       if (!present) {
@@ -150,6 +158,13 @@ export function useMia({ present, party, places, agents, store }: { present: boo
         return;
       }
       if (r.act === "partyExit") return arrived() ? next() : undefined;
+      // Owner ngobrol di Everything: ke samping meja owner selama obrolan; selesai / owner pergi → kembali.
+      const desk = mainChat ? ownerDesk(places, agents) : null;
+      if (desk) {
+        if (r.act !== "mainChat") go("mainChat", { kind: "visit", desk, owner: true }, "still");
+        return;
+      }
+      if (r.act === "mainChat") return next();
       if (r.act === "out") return next();
       // Pegawai yang dihampiri sudah pindah dari mejanya → kembali.
       if (r.act === "visit" && r.place.kind === "visit") {

@@ -4,6 +4,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { AGENT_STATUSES, OWNER_CHAT_REFRESH_MIN, OWNER_CHAT_TTL_MIN, SMALL_MEETING_MAX, OFF_EXPIRED_BUBBLE, STATUS_LABEL, offExpired, ownerChatActive, wibDay, type AgentStatus, type OfficeMeeting } from "@/lib/office/types";
 import { getAdminSession } from "@/server/admin/session";
+import { DEFAULT_ROSTER } from "@/lib/office/roster";
 import { PUBLIC_SITE_URL } from "@/lib/wa-invite";
 
 /**
@@ -27,7 +28,7 @@ const FORBIDDEN: [RegExp, string][] = [
 const shortText = (max: number) => z.string().trim().min(1).max(max);
 
 const agentStatus = z.object({
-  agent: z.string().trim().min(1).describe("id pegawai di office_agents, huruf kecil (ara, sarah, kira, dinan = Wanda, cindy, nadia, andy, steve, arif, putri, angga). Tugas pribadi owner → sarah; tugas Social Slay Club → ara"),
+  agent: z.string().trim().min(1).describe("id pegawai di office_agents, huruf kecil (sarah, ara, dinan = Wanda, kira, cindy, dinda, raka, luna, nadia, andy, steve, arif, putri, angga). Tugas pribadi owner → sarah; tugas Social Slay Club → ara"),
   status: z.enum(AGENT_STATUSES).optional().describe("waiting = nunggu kamu, review = siap dicek, working = kerja, blocked = terhambat, idle = santai, off = pulang (karakter keluar kantor, tidak di meja, sampai pergantian hari WIB). Kosongkan bila tidak berubah (mis. panggilan owner_chat saja)"),
   bubble: shortText(80).optional().describe('Satu kalimat umum, mis. "Nunggu kamu: rencana video" — tanpa nama klien, nominal, nomor HP, link. Kosongkan bila tidak berubah'),
   counts: z
@@ -60,8 +61,14 @@ const ownerMeetingInput = z
   );
 
 const updateInput = z.object({
-  statuses: z.array(agentStatus).max(30).default([]).describe("Status pegawai yang punya channel (boleh kosong bila hanya mengirim owner_meeting)"),
+  statuses: z.array(agentStatus).max(30).default([]).describe("Status pegawai yang punya channel (boleh kosong bila hanya mengirim owner_meeting / main_chat)"),
   owner_meeting: ownerMeetingInput.optional(),
+  main_chat: z
+    .boolean()
+    .optional()
+    .describe(
+      `Owner ngobrol di channel Everything: true = obrolan sedang berjalan (Mia jalan dari resepsionis ke meja owner); false = selesai (Mia kembali). Perbarui dengan true paling lama tiap ${OWNER_CHAT_REFRESH_MIN} menit; tanpa pembaruan ${OWNER_CHAT_TTL_MIN} menit dianggap selesai.`,
+    ),
   dry_run: z.boolean().default(true).describe("true (default) = tampilkan TANPA menyimpan; false = simpan"),
 });
 
@@ -75,12 +82,13 @@ export const OFFICE_TOOLS = [
   {
     name: "update_office_status",
     description:
-      `Modul Kantor (admin /admin/kantor): kirim status semua pegawai AI sekaligus dari daftar tugas channel Claude Duet. Status utama per pegawai dengan prioritas: waiting (ada tugas Ready for you) > review (selesai, tinggal ditandai) > working > blocked > idle. Pulang (off): saat owner menyuruh pegawai pulang / selesai untuk hari ini, kirim status off dengan bubble singkat (mis. "Pulang lebih awal") — karakter keluar kantor lewat lobi dan tidak terlihat di meja sampai pergantian hari WIB, lalu besok datang seperti biasa. Routine terjadwal mempertahankan status off untuk pegawai yang hari ini sudah disuruh pulang (jangan diganti status lain), kecuali owner memberi tugas baru. Panggil dry_run true dulu, lalu dry_run false untuk menyimpan. Lagi ngobrol sama owner (owner_chat): saat owner mulai mengobrol langsung denganmu di channel-mu (bukan routine terjadwal), panggil update_office_status untuk dirimu sendiri saja cukup {agent: id-mu, owner_chat: true} — status, bubble, counts, summary dan overtime kosongkan supaya status dan daftar tugasmu tetap (boleh langsung dry_run false); selama obrolan masih berjalan, panggil lagi dengan owner_chat true paling lama tiap ${OWNER_CHAT_REFRESH_MIN} menit; begitu obrolan selesai (owner pamit, tugas sudah dijawab, atau tidak ada balasan), panggil dengan owner_chat false dan status/bubble/counts/summary pekerjaanmu yang sebenarnya. Kalau tugas “nunggu kamu” sudah dijawab owner (termasuk di luar jam kerja), segera kirim status barumu supaya karakter tidak lembur menunggu. Routine terjadwal tidak mengisi owner_chat. Tanpa pembaruan ${OWNER_CHAT_TTL_MIN} menit obrolan dianggap selesai (karakter kembali ke mejanya). Meeting dengan owner (owner_meeting): dipakai dari channel Everything. Saat owner bilang mau meeting dengan beberapa karakter (mis. “aku mau meeting sama Ara sama Sarah”), panggil update_office_status dengan owner_meeting {active true, participants [id karakter, tanpa owner], topic singkat} dan statuses boleh kosong (boleh langsung dry_run false). Ruang meeting kecil muat owner + 3 karakter; lebih dari 3 karakter otomatis pindah ke town hall. Selama meeting berjalan perbarui paling lama tiap 20 menit; begitu owner bilang selesai / tidak ada aktivitas lagi, panggil owner_meeting {active false}. Tanpa pembaruan 30 menit meeting dianggap selesai dan karakter kembali ke mejanya. Pembagian tugas: urusan pribadi owner (personal brand Arya, keuangan BCA pribadi owner — hanya dibaca dan dilaporkan, tidak dicatat) → sarah; urusan Social Slay Club (keuangan Social Slay: booking Ayo dicocokkan dengan activity Kuyy, BCA Bisnis, pembayaran Social Slay dari BCA pribadi; activity Kuyy yang belum ada di Slay Club, venue baru, invoice, jadwal, daftar tugas, koordinasi dengan channel divisi lain) → ara.`,
+      `Modul Kantor (admin /admin/kantor): kirim status semua pegawai AI sekaligus dari daftar tugas channel Claude Duet. Status utama per pegawai dengan prioritas: waiting (ada tugas Ready for you) > review (selesai, tinggal ditandai) > working > blocked > idle. Pulang (off): saat owner menyuruh pegawai pulang / selesai untuk hari ini, kirim status off dengan bubble singkat (mis. "Pulang lebih awal") — karakter keluar kantor lewat lobi dan tidak terlihat di meja sampai pergantian hari WIB, lalu besok datang seperti biasa. Routine terjadwal mempertahankan status off untuk pegawai yang hari ini sudah disuruh pulang (jangan diganti status lain), kecuali owner memberi tugas baru. Panggil dry_run true dulu, lalu dry_run false untuk menyimpan. Lagi ngobrol sama owner (owner_chat): saat owner mulai mengobrol langsung denganmu di channel-mu (bukan routine terjadwal), panggil update_office_status untuk dirimu sendiri saja cukup {agent: id-mu, owner_chat: true} — status, bubble, counts, summary dan overtime kosongkan supaya status dan daftar tugasmu tetap (boleh langsung dry_run false); selama obrolan masih berjalan, panggil lagi dengan owner_chat true paling lama tiap ${OWNER_CHAT_REFRESH_MIN} menit; begitu obrolan selesai (owner pamit, tugas sudah dijawab, atau tidak ada balasan), panggil dengan owner_chat false dan status/bubble/counts/summary pekerjaanmu yang sebenarnya. Kalau tugas “nunggu kamu” sudah dijawab owner (termasuk di luar jam kerja), segera kirim status barumu supaya karakter tidak lembur menunggu. Routine terjadwal tidak mengisi owner_chat. Tanpa pembaruan ${OWNER_CHAT_TTL_MIN} menit obrolan dianggap selesai (karakter kembali ke mejanya). Meeting dengan owner (owner_meeting): dipakai dari channel Everything. Saat owner bilang mau meeting dengan beberapa karakter (mis. “aku mau meeting sama Ara sama Sarah”), panggil update_office_status dengan owner_meeting {active true, participants [id karakter, tanpa owner], topic singkat} dan statuses boleh kosong (boleh langsung dry_run false). Ruang meeting kecil muat owner + 3 karakter; lebih dari 3 karakter otomatis pindah ke town hall. Selama meeting berjalan perbarui paling lama tiap 20 menit; begitu owner bilang selesai / tidak ada aktivitas lagi, panggil owner_meeting {active false}. Tanpa pembaruan 30 menit meeting dianggap selesai dan karakter kembali ke mejanya. Ngobrol di Everything (main_chat): saat owner mengobrol di channel Everything, panggil update_office_status dengan {main_chat: true} (statuses boleh kosong, boleh langsung dry_run false) — Mia (resepsionis) berjalan ke meja owner; selama obrolan berjalan panggil lagi paling lama tiap ${OWNER_CHAT_REFRESH_MIN} menit, begitu selesai panggil {main_chat: false}. Tanpa pembaruan ${OWNER_CHAT_TTL_MIN} menit obrolan dianggap selesai. Pembagian tugas: urusan pribadi owner (personal brand Arya, keuangan BCA pribadi owner — hanya dibaca dan dilaporkan, tidak dicatat) → sarah; urusan Social Slay Club (keuangan Social Slay: booking Ayo dicocokkan dengan activity Kuyy, BCA Bisnis, pembayaran Social Slay dari BCA pribadi; activity Kuyy yang belum ada di Slay Club, venue baru, invoice, jadwal, daftar tugas, koordinasi dengan channel divisi lain) → ara.`,
     schema: updateInput,
     run: async (args: z.infer<typeof updateInput>): Promise<ToolResult> => {
       const errors: string[] = [];
       const om = args.owner_meeting;
-      if (!args.statuses.length && !om) return text("Kirim minimal satu status atau owner_meeting.", true);
+      const mainChat = args.main_chat;
+      if (!args.statuses.length && !om && mainChat === undefined) return text("Kirim minimal satu status, owner_meeting atau main_chat.", true);
       if (om?.active && !om.participants.length) errors.push("owner_meeting.participants kosong — sebutkan karakter yang ikut meeting.");
       if (om?.topic) {
         const err = checkText("owner_meeting.topic", om.topic);
@@ -101,8 +109,15 @@ export const OFFICE_TOOLS = [
           ? `\n- Meeting dengan owner: ${om.participants.join(", ")}${om.topic ? ` — "${om.topic}"` : ""} (${om.participants.length > SMALL_MEETING_MAX ? "town hall" : "ruang meeting kecil"})`
           : "\n- Meeting dengan owner: selesai"
         : "";
-      const preview = args.statuses.map((s) => `- ${s.agent}: ${s.status ? STATUS_LABEL[s.status as AgentStatus] : "status tetap"}${s.bubble ? ` — "${s.bubble}"` : ""}${s.overtime ? " (lembur)" : ""}${s.meeting ? ` · meeting dengan ${s.meeting.with}` : ""}${s.owner_chat === true ? " · ngobrol sama owner" : s.owner_chat === false ? " · obrolan selesai" : ""}`).join("\n") + meetingPreview;
-      if (!isSupabaseConfigured) return text(`Mode demo (tanpa database) — tidak disimpan.\n${preview}`);
+      const mainChatNote = mainChat === undefined ? "" : mainChat ? "ngobrol di Everything" : "obrolan Everything selesai";
+      const mainChatPreview = mainChatNote && `\n- ${mainChatNote}${mainChat ? " (Mia ke meja owner)" : ""}`;
+      const preview = args.statuses.map((s) => `- ${s.agent}: ${s.status ? STATUS_LABEL[s.status as AgentStatus] : "status tetap"}${s.bubble ? ` — "${s.bubble}"` : ""}${s.overtime ? " (lembur)" : ""}${s.meeting ? ` · meeting dengan ${s.meeting.with}` : ""}${s.owner_chat === true ? " · ngobrol sama owner" : s.owner_chat === false ? " · obrolan selesai" : ""}`).join("\n") + meetingPreview + mainChatPreview;
+      // Id yang tidak ada di daftar pegawai (database, atau DEFAULT_ROSTER di mode demo) ditolak.
+      const unknownIds = (known: Set<string>) => {
+        const unknown = [...args.statuses.flatMap((s) => [s.agent, ...(s.meeting ? [s.meeting.with] : [])]), ...(om?.participants ?? [])].filter((id) => !known.has(id));
+        return unknown.length ? text(`Pegawai tidak dikenal: ${[...new Set(unknown)].join(", ")}. Yang ada: ${[...known].join(", ")}.`, true) : null;
+      };
+      if (!isSupabaseConfigured) return unknownIds(new Set(DEFAULT_ROSTER.map((a) => a.id))) ?? text(`Mode demo (tanpa database) — tidak disimpan.\n${preview}`);
 
       const session = await getAdminSession();
       if (session.mode === "denied") return text("Sesi akun MCP tidak aktif — cek MCP_ACTOR_EMAIL.", true);
@@ -111,9 +126,8 @@ export const OFFICE_TOOLS = [
 
       const { data: agents, error } = await db.from("office_agents").select("id");
       if (error) return text("Tabel office_agents belum ada — jalankan migrasi 20261216020000_office.sql dulu.", true);
-      const known = new Set((agents ?? []).map((a: { id: string }) => a.id));
-      const unknown = [...args.statuses.flatMap((s) => [s.agent, ...(s.meeting ? [s.meeting.with] : [])]), ...(om?.participants ?? [])].filter((id) => !known.has(id));
-      if (unknown.length) return text(`Pegawai tidak dikenal: ${[...new Set(unknown)].join(", ")}. Yang ada: ${[...known].join(", ")}.`, true);
+      const rejected = unknownIds(new Set((agents ?? []).map((a: { id: string }) => a.id)));
+      if (rejected) return rejected;
 
       if (args.dry_run) return text(`Pratinjau (belum disimpan):\n${preview}\n\nSimpan dengan dry_run false.`);
 
@@ -156,14 +170,17 @@ export const OFFICE_TOOLS = [
           source: "duet",
         };
       });
-      if (om) {
-        const value = om.active ? { participants: [...new Set(om.participants)], topic: om.topic ?? null, updated_at: now } : null;
-        const res = await db.from("office_settings").update({ owner_meeting: value }).eq("id", true);
-        if (res.error) return text(`Gagal menyimpan meeting: ${res.error.message}`, true);
-      }
       if (rows.length) {
         const up = await db.from("office_status").upsert(rows, { onConflict: "agent_id" });
         if (up.error) return text(`Gagal menyimpan: ${up.error.message}`, true);
+      }
+      if (om || mainChat !== undefined) {
+        const settings = {
+          ...(om && { owner_meeting: om.active ? { participants: [...new Set(om.participants)], topic: om.topic ?? null, updated_at: now } : null }),
+          ...(mainChat !== undefined && { main_chat_at: mainChat ? now : null }),
+        };
+        const res = await db.from("office_settings").update(settings).eq("id", true);
+        if (res.error) return text(`Gagal menyimpan meeting / obrolan Everything: ${res.error.message}${mainChat === undefined ? "" : " (sudah jalankan migrasi 20261218040000?)"}`, true);
       }
       // Riwayat 7 hari: hanya perubahan status/bubble. "Berubah" (balasan) = ada yang tampil berbeda di kantor:
       // status, bubble, tugas, lembur, meeting, atau owner_chat dimulai/diperpanjang/diakhiri.
@@ -184,7 +201,7 @@ export const OFFICE_TOOLS = [
       const logRows = rows.filter((r) => statusChanged(r, prevBy.get(r.agent_id)));
       if (logRows.length) await db.from("office_status_log").insert(logRows.map((r) => ({ agent_id: r.agent_id, at: now, status: r.status, bubble: r.bubble })));
       await db.from("office_status_log").delete().lt("at", new Date(Date.now() - 7 * 86_400_000).toISOString());
-      return text(`Tersimpan ${rows.length} status (${changedCount} berubah)${om ? (om.active ? " + meeting dengan owner" : " + meeting selesai") : ""}.\nLihat: ${PUBLIC_SITE_URL}/admin/kantor`);
+      return text(`Tersimpan ${rows.length} status (${changedCount} berubah)${om ? (om.active ? " + meeting dengan owner" : " + meeting selesai") : ""}${mainChatNote && ` + ${mainChatNote}`}.\nLihat: ${PUBLIC_SITE_URL}/admin/kantor`);
     },
   },
 ] as const;

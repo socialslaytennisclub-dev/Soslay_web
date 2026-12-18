@@ -166,6 +166,8 @@ export const OWNER_CHAT_TTL_MIN = 5;
 export const OWNER_CHAT_REFRESH_MIN = 3;
 
 export const ownerChatActive = (s: Pick<OfficeAgentStatus, "ownerChatAt"> | undefined, nowMs: number) => fresh(s?.ownerChatAt, nowMs, OWNER_CHAT_TTL_MIN);
+/** Owner ngobrol di channel Everything (main_chat): aturan kadaluarsa sama dengan owner_chat. */
+export const mainChatActive = (at: string | null | undefined, nowMs: number) => fresh(at, nowMs, OWNER_CHAT_TTL_MIN);
 
 export type OfficeLogEntry = { agentId: string; at: string; status: AgentStatus; bubble: string };
 
@@ -198,6 +200,8 @@ export type OfficeData = {
   mainChannelUrl: string | null;
   /** Meeting owner dengan beberapa karakter (dilaporkan dari channel Everything), null bila tidak ada. */
   ownerMeeting: OwnerMeeting | null;
+  /** Terakhir dilaporkan owner ngobrol di channel Everything (null = tidak); Mia ke meja owner selama masih segar. */
+  ownerMainChatAt: string | null;
   demo: boolean;
   generatedAt: string;
 };
