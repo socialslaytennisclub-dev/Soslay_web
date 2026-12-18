@@ -549,7 +549,7 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
     for (const p of places.values()) if (roomOfPlace(p) === id) n++;
     if (id === "lobi" && mia.place.kind === "reception") n++;
     if (id === "lapangan" && live) n += 5;
-    if (id === "padel" && padelLive) n += 4;
+    if (id === "padel" && padelLive) n += 5;
     return n;
   };
   const waitingIn = (id: RoomId) =>
