@@ -35,7 +35,7 @@ const agentStatus = z.object({
     .partial()
     .optional()
     .describe("Jumlah tugas terbuka per keadaan. Kosongkan bila tidak berubah (mis. saat hanya mengirim owner_chat) — nilai sebelumnya dipakai"),
-  summary: z.array(shortText(80)).max(3).optional().describe("Maks. 3 baris tugas untuk Inspector, urut: yang nunggu owner dulu, lalu siap dicek, terhambat, lalu yang sedang dikerjakan (sesuai counts). Kosongkan bila tidak berubah"),
+  summary: z.array(shortText(80)).max(3).optional().describe("Maks. 3 baris tugas untuk Inspector, urut: yang nunggu owner dulu, lalu siap dicek, terhambat, lalu yang sedang dikerjakan (sesuai counts). Kosongkan bila tidak berubah — kecuali saat pindah ke idle/off: tanpa summary & counts daftar lama dikosongkan"),
   overtime: z.boolean().optional().describe("true = ada tugas/aktivitas baru di channel ini di luar jam kerja (lembur). Kosongkan bila tidak berubah"),
   meeting: z
     .object({ with: z.string().trim().min(1), reason: shortText(80) })
@@ -133,14 +133,17 @@ export const OFFICE_TOOLS = [
         // Update tanpa status (mis. owner_chat) di hari berikutnya tidak boleh menghidupkan "off" kemarin lewat updated_at baru.
         const stale = !s.status && !!p && offExpired({ status: p.status, updatedAt: p.updated_at }, wibDay(Date.parse(now)));
         const status = stale ? "idle" : (s.status ?? p?.status)!; // ada: dicek di atas
+        // Status santai / pulang yang dikirim tanpa counts & summary = tidak ada tugas lagi: daftar lama tidak
+        // dibawa (kalau dibawa, "Santai" tampil bersama "1 nunggu kamu" dari laporan sebelumnya).
+        const cleared = (s.status === "idle" || s.status === "off") && s.status !== p?.status;
         // Pulang tidak pernah lembur.
         const overtime = status === "off" ? false : (s.overtime ?? p?.overtime ?? false);
         return {
           agent_id: s.agent,
           status,
           bubble: (s.bubble ?? (stale ? OFF_EXPIRED_BUBBLE : p?.bubble))!,
-          counts: { working: 0, waiting: 0, review: 0, blocked: 0, ...(s.counts ?? p?.counts ?? {}) },
-          summary: s.summary ?? p?.summary ?? [],
+          counts: { working: 0, waiting: 0, review: 0, blocked: 0, ...(s.counts ?? (cleared ? {} : p?.counts) ?? {}) },
+          summary: s.summary ?? (cleared ? [] : p?.summary) ?? [],
           overtime,
           overtime_since: overtime ? (p?.overtime ? p.overtime_since : now) : null,
           meeting: s.meeting ?? null,
