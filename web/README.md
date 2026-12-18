@@ -67,3 +67,26 @@ Semua animasi ada di `src/animations/` dan dijalankan oleh `<MotionProvider>` (`
 4. **Ikon pakai `<Icon name="…">`** — SVG dari Figma di `public/icons`, warnanya ikut `currentColor`.
 5. Gambar di `public/images` berformat **WebP**. Gambar baru (JPG/PNG) cukup ditaruh di sana lalu jalankan `npm run images` — otomatis dikonversi ke WebP + dibuatkan blur placeholder (`src/lib/image-placeholders.json`). Di komponen: `<Image src={src} {...blurProps(src)} sizes="…" />`.
 6. Responsif mobile-first: breakpoint `768px` (tablet) dan `1200px` (desktop = layout Figma 1440).
+
+## Database preview (link preview Vercel)
+
+Link preview dari tiap PR memakai **database Supabase terpisah** (data contoh), bukan database member asli. Production tidak berubah.
+
+### Cara kerjanya
+- **Isi awal**: sekali, `npm run db:setup` ke project Supabase preview → semua migrasi + data contoh (`supabase/seed.sql`).
+- **Migrasi baru**: PR yang mengubah `web/supabase/migrations` otomatis menjalankan workflow *Migrasi database preview* (`.github/workflows/preview-db-migrate.yml`): uji di PGlite, lalu `npm run db:migrate` ke database preview. Hasilnya di tab *Checks* PR. Migrasi production tetap terpisah.
+- **Pengaman**: hanya di pull request (bukan push ke `main`, bukan fork). `scripts/check-preview-target.mjs` membatalkan migrasi kecuali alamat di secret berisi Reference ID project preview dan tidak berisi Reference ID production; alamat tidak pernah dicetak. Script ikut versi PR, jadi secret repo ini **hanya** boleh berisi database preview.
+- **File migrasi yang sudah ter-push di PR dianggap final**: perbaikan dibuat sebagai file migrasi baru (mengubah file yang sudah terpasang membuat workflow gagal).
+- Database preview dipakai bersama semua PR, jadi bisa berisi migrasi PR yang belum/tidak jadi di-merge. Kalau kacau, buat ulang dengan langkah 1–5 di bawah. Project gratis bisa *pause* bila lama tidak dipakai → *Restore* di Supabase (batas 2 project gratis per akun).
+
+### Langkah owner (sekali setup — memegang kunci, bukan untuk developer)
+1. Buat project Supabase baru untuk preview (gratis, region **Singapore**), terpisah dari production.
+2. Isi database preview dari laptop, di folder `web/`: jalankan `npm run db:setup` dengan `DATABASE_URL` = *Connection string* project **preview** (mode **Session pooler**) **hanya untuk perintah itu** — nilai dari terminal mengalahkan `.env.local`, jadi `.env.local` tidak perlu diubah. Script menolak jalan kalau tabel Soslay sudah ada.
+3. Vercel → *Settings → Environment Variables*, scope **Preview** saja: `NEXT_PUBLIC_SUPABASE_URL` dan `NEXT_PUBLIC_SUPABASE_ANON_KEY` dari project preview (plus `SUPABASE_SERVICE_ROLE_KEY` preview bila perlu fitur undang anggota). Scope **Production** jangan diubah; kalau variabel lama berlaku untuk semua environment, batasi dulu ke Production lalu tambahkan versi Preview. Kosongkan `GMAIL_USER` / `GMAIL_APP_PASSWORD` di scope Preview supaya preview tidak mengirim email.
+4. Supabase preview → *Authentication → URL Configuration*: Site URL dan Redirect URLs untuk domain preview Vercel (mis. `https://*-<tim>.vercel.app/**`).
+5. Buat akun admin preview: *Authentication → Users → Add user*, lalu jadikan Super Admin dengan SQL di `docs/04-DATABASE.md` (Setup Supabase langkah 4) — dijalankan di SQL Editor project **preview**.
+6. GitHub repo → *Settings → Secrets and variables → Actions*, tambahkan tiga secret:
+   - `PREVIEW_DATABASE_URL` = *Connection string* project **preview** (mode Session pooler).
+   - `PREVIEW_SUPABASE_REF` = *Reference ID* project **preview** (Supabase → Project Settings → General; 20 huruf/angka, bukan password).
+   - `PRODUCTION_SUPABASE_REF` = *Reference ID* project **production** (tempat yang sama di project production).
+7. Redeploy salah satu PR, buka link preview-nya, login admin, buka `/admin/kantor`.
