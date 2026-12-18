@@ -88,7 +88,12 @@ export type AgentLook = {
   shoes?: string;
   /** Barang khas di meja. */
   prop?: "calendar" | "tripod" | "notebook" | "tablet" | "monitors" | "laptop" | "dual_monitor";
+  /** Barang tambahan di meja (di samping prop utama). */
+  extras?: DeskExtra[];
 };
+
+/** camera = kamera mirrorless; editor = monitor timeline video + headphone; coffee = cangkir kopi; tumbler = tumbler kopi hijau-putih; album = album foto. */
+export type DeskExtra = "camera" | "editor" | "coffee" | "tumbler" | "album";
 
 export type OfficeAgent = {
   id: string;

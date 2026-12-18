@@ -66,10 +66,11 @@ export const TOWNHALL_STAGE: Vec2 = [8, -12];
 export type Desk = { id: string; room: RoomId; x: number; z: number; big?: boolean };
 
 export const DESKS: Desk[] = [
-  { id: "angga", room: "owner", x: 7.2, z: 9, big: true },
-  // Meja PA berderet di sisi kanan ruang owner (Sarah, Ara, Wanda); jalannya lewat lorong OWNER_LANE_X di kirinya.
-  { id: "sarah", room: "owner", x: 11.6, z: 10 },
-  { id: "ara", room: "owner", x: 11.6, z: 7.4 },
+  // Meja owner di tengah ruangan, sejajar meja Sarah (bersebelahan, dipisah lorong OWNER_LANE_X).
+  { id: "angga", room: "owner", x: 7.2, z: 7.4, big: true },
+  // Meja PA berderet di sisi kanan ruang owner (Ara, Sarah, Wanda); jalannya lewat lorong OWNER_LANE_X di kirinya.
+  { id: "ara", room: "owner", x: 11.6, z: 10 },
+  { id: "sarah", room: "owner", x: 11.6, z: 7.4 },
   { id: "dinan", room: "owner", x: 11.6, z: 4.8 },
   { id: "luna", room: "operasional", x: -16.5, z: -1.5 },
   { id: "kira", room: "operasional", x: -12, z: -1.5 },
@@ -95,6 +96,11 @@ const OWNER_LANE_X = 9.7;
 const OWNER_DOOR_Z = 6.6;
 /** Dari dalam ruang owner keluar pintu ke HUB. */
 const OWNER_DOOR_PATH: Vec2[] = [[4.2, OWNER_DOOR_Z], [2, OWNER_DOOR_Z], HUB];
+/**
+ * Lajur di belakang kursi owner (kursi di z meja − 1,3; sandaran ±0,3): pegawai PA & tamu meja owner lewat sini
+ * ke pintu, tidak menembus celah sempit antara kursi owner dan mejanya (meja owner sejajar pintu).
+ */
+const OWNER_BACK_Z = DESKS.find((d) => d.big)!.z - 2.2;
 
 /** Titik dari depan meja sampai HUB, per ruangan. */
 function roomToHub(desk: Desk): Vec2[] {
@@ -103,7 +109,7 @@ function roomToHub(desk: Desk): Vec2[] {
     case "operasional":
       return [[sx + 1.4, sz], [sx + 1.4, OPS_AISLE_Z], CORRIDOR, HUB];
     case "owner":
-      return desk.big ? [[sx - 1.8, sz], ...OWNER_DOOR_PATH] : [[OWNER_LANE_X, sz], [OWNER_LANE_X, OWNER_DOOR_Z], ...OWNER_DOOR_PATH];
+      return desk.big ? [[sx - 1.8, sz], ...OWNER_DOOR_PATH] : [[OWNER_LANE_X, sz], [OWNER_LANE_X, OWNER_BACK_Z], [4.2, OWNER_BACK_Z], ...OWNER_DOOR_PATH];
     case "produk": {
       // Lewat pintu ke Operasional, lalu lorong Operasional ke koridor.
       const door = (PRODUK_DOOR.x0 + PRODUK_DOOR.x1) / 2;
@@ -203,23 +209,37 @@ const STAGE_TOP = { x0: 4, x1: 12, z0: -14, z1: -11.6, h: 0.45 };
 export const floorY = (x: number, z: number) =>
   x > STAGE_TOP.x0 && x < STAGE_TOP.x1 && z > STAGE_TOP.z0 && z < STAGE_TOP.z1 ? STAGE_TOP.h : 0;
 /**
- * Titik joget: di panggung (menghindari speaker x 4,6 / 11,4 dan podium x 10,2) dan di lantai antara
- * panggung & baris kursi pertama (z ≥ −9,6 masih jauh dari kursi di z −8,6). Tiap titik berjarak
- * ≥ 1,9 dari titik lain & dari tempat joget Mia (8,15; −10) supaya penari tidak saling menumpuk.
+ * Titik joget: 6 di panggung (dua baris zig-zag, di antara speaker x 4,6 / 11,4, kiri podium x 10,2) dan
+ * 10 di lantai depan panggung (dua baris zig-zag, baris kursi pertama di z −8,6). Baris digeser setengah
+ * jarak supaya dari sudut kamera isometrik penari tidak saling menutupi; jarak antar titik ≥ 1,5 dan lorong
+ * catwalk Mia (x 8,15) dibiarkan kosong. Cukup untuk 16 penari (semua pegawai + owner).
  */
 export const DANCE_SPOTS: Vec2[] = [
-  [5.4, -12.6],
-  [7.3, -12.6],
-  [9.2, -12.6],
-  [4.6, -11.0],
-  [6.5, -11.0],
-  [10.0, -11.0],
-  [12.6, -11.0],
-  [11.3, -9.5],
+  // Panggung
+  [5.6, -12.3],
+  [7.2, -12.3],
+  [8.8, -12.3],
+  [6.4, -13.4],
+  [8.0, -13.4],
+  [9.6, -13.4],
+  // Lantai, baris dekat panggung
+  [3.7, -10.9], // rak buku dinding kiri di x ≤ 2,83, z −10,8…−9,2
+  [5.0, -10.9],
+  [6.6, -10.9],
+  [9.7, -10.9],
+  [11.4, -10.9],
+  [13.1, -10.9],
+  // Lantai, baris dekat kursi (zig-zag)
+  [4.15, -9.6],
+  [5.8, -9.6],
+  [10.55, -9.6],
+  [12.25, -9.6],
 ];
-/** Tiga titik pertama DANCE_SPOTS ada di panggung, sisanya di lantai. */
-export const DANCE_STAGE_SPOTS = 3;
+/** Enam titik pertama DANCE_SPOTS ada di panggung, sisanya di lantai. */
+export const DANCE_STAGE_SPOTS = 6;
 const DANCE_LANE_Z = -10.3;
+/** Lajur ke titik panggung: di antara baris lantai (z −10,9) dan baris depan panggung (z −12,3). */
+const DANCE_STAGE_LANE_Z = -11.6;
 /** Penari di lantai saling berhadapan ke tengah lantai joget; penari panggung menghadap penonton. */
 const DANCE_CENTER: Vec2 = [8.2, -10.4];
 const danceSpot = (i: number) => DANCE_SPOTS[i % DANCE_SPOTS.length];
@@ -265,14 +285,15 @@ function mingleSpot(i: number): Vec2 {
 }
 
 /** Kursi tamu di seberang meja owner (menghadap owner) untuk karakter yang lagi ngobrol sama owner. */
+const OWNER_DESK = DESKS.find((d) => d.big)!;
 export const OWNER_GUEST_CHAIRS: Vec2[] = [
-  [7.2, 10.4],
-  [8.5, 10.4],
-  [5.9, 10.4],
+  [OWNER_DESK.x, OWNER_DESK.z + 1.4],
+  [OWNER_DESK.x + 1.3, OWNER_DESK.z + 1.4],
+  [OWNER_DESK.x - 1.3, OWNER_DESK.z + 1.4],
 ];
 const ownerGuestSeat = (i: number): Vec2 => OWNER_GUEST_CHAIRS[Math.min(i, OWNER_GUEST_CHAIRS.length - 1)];
 /** Lorong di belakang kursi tamu (antara meja owner dan dinding depan). */
-const OWNER_AISLE_Z = 11.3;
+const OWNER_AISLE_Z = OWNER_DESK.z + 2.3;
 
 export function placeSeat(p: Place): Vec2 {
   switch (p.kind) {
@@ -401,14 +422,18 @@ function toHub(p: Place): Vec2[] {
       if (p.desk.room !== "owner") return [v, ...roomToHub(p.desk)];
       const back = behindVisit(p.desk, v);
       const hub = roomToHub(p.desk).slice(1);
-      return [v, back, ...(p.desk.big ? [] : [[OWNER_LANE_X, back[1]] as Vec2]), ...hub];
+      // Meja owner: dari belakang kursi lurus ke sisi pintu (bukan serong menyerempet sandaran kursi owner).
+      return [v, back, ...(p.desk.big ? [[4.2, back[1]] as Vec2] : [[OWNER_LANE_X, back[1]] as Vec2]), ...hub];
     }
     case "runway":
       return [RUNWAY[p.spot], [8.15, -3], [4, -1.2], CORRIDOR, HUB];
     case "dance": {
       // Lorong tengah antar kursi → lajur depan panggung → titiknya (naik panggung lurus ke atas).
       const s = danceSpot(p.spot);
-      return [s, [s[0], DANCE_LANE_Z], [8.15, DANCE_LANE_Z], [8.15, -3], [4, -1.2], CORRIDOR, HUB];
+      // Titik panggung: naik lewat lorong tengah (x 8,15) lalu menyusuri celah di antara baris lantai dan baris
+      // depan panggung, jadi tidak menembus penari lantai yang sudah joget.
+      const up: Vec2[] = p.spot % DANCE_SPOTS.length < DANCE_STAGE_SPOTS ? [[s[0], DANCE_STAGE_LANE_Z], [8.15, DANCE_STAGE_LANE_Z]] : [[s[0], DANCE_LANE_Z]];
+      return [s, ...up, [8.15, DANCE_LANE_Z], [8.15, -3], [4, -1.2], CORRIDOR, HUB];
     }
     case "meeting":
       // Masuk/keluar kursi lewat celah samping kursi (bukan menembus sandaran), lalu lewat sisi luar karpet

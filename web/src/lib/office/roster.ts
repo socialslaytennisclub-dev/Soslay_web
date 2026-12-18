@@ -245,6 +245,7 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       shoes: "#f5f5f5",
       glasses: true,
       prop: "tripod",
+      extras: ["editor"],
     },
   },
   {
@@ -267,7 +268,7 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       avatar: "/office/avatars/dinda.png",
       model: {
         url: "/office/characters/dinda.glb",
-        height: 2.5,
+        height: 2.7,
         // Blazer hitam + boots putih. Diam = Idle_7; jalan = Walking_Woman; bicara = Stand_Talking_Angry;
         // pesta = Love_You_Pop_Dance. Duduk = Sit_Cross_Legged & Sit_Cheer_with_Left_Hand bergantian.
         // File tidak punya transisi duduk: pinjam dari Kira (seperti Angga).
@@ -352,25 +353,26 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       pants: "#1f2229",
       glasses: true,
       prop: "laptop",
+      extras: ["camera"],
       avatar: "/office/avatars/luna.png",
       model: {
         url: "/office/characters/luna.glb",
-        height: 2.5,
+        height: 2.7,
         // Setelan olahraga pink + headphone. Diam = air_squat (permintaan owner: squat terus);
-        // bicara = Talk_with_Left_Hand_on_Hip; pesta = Hip_Hop_Dance_4; duduk di meja = Sitting_Answering_Questions;
-        // meeting & town hall = Sit_Cross_Legged. Transisi duduk dari file sendiri (seperti Kira).
+        // bicara = Talk_with_Left_Hand_on_Hip; pesta = Hip_Hop_Dance_4. Duduk di mana pun = duduk santai
+        // perempuan (Chair_Sit_Idle_F, pinjam dari Cindy). Transisi duduk dari file sendiri (seperti Kira).
         clips: {
           idle: "air_squat",
           walk: "Walking",
           talk: "Talk_with_Left_Hand_on_Hip",
           dance: "Hip_Hop_Dance_4",
-          sit: "Sitting_Answering_Questions",
-          sit_meeting: "Sit_Cross_Legged",
           sit_down: "Sit_to_standTransition_Female_2",
           stand_up: "Sit_to_standTransition_Female_2",
         },
+        borrow: { sit: { url: "/office/characters/cindy.glb", clip: "Chair_Sit_Idle_F" } },
         trim: { sit_down: [0.75, 1.8], stand_up: [0.75, 1.8] },
         reverse: ["sit_down"],
+        sitAnywhere: true,
       },
     },
   },
@@ -420,6 +422,7 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       pants: "#1e1e22",
       shoes: "#111111",
       prop: "laptop",
+      extras: ["album"],
     },
   },
   {
@@ -529,6 +532,7 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
     ],
     look: {
       avatar: "/office/avatars/arif.png",
+      extras: ["coffee"],
       model: {
         url: "/office/characters/arif.glb",
         // Proporsi mirip Angga (kepala besar) → tinggi sama.
@@ -600,6 +604,7 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       shoes: "#1a1a1a",
       glasses: true,
       prop: "laptop",
+      extras: ["tumbler"],
     },
   },
 ];
@@ -626,7 +631,7 @@ export const MIA = {
       url: "/office/characters/mia.glb",
       // Proporsi Mia lebih ramping (kepala ±0,61 dari tinggi model, Ara/Sarah ±0,74): diperbesar ±20% supaya
       // kepala & badannya tampak seukuran Angga, Ara & Sarah (bawaan 2,3).
-      height: 2.75,
+      height: 2.5,
       clips: {
         idle: "Idle_15",
         walk: "Walking",

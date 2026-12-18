@@ -124,6 +124,9 @@ function hipsY(root: THREE.Object3D) {
 /** Klip pinjaman dari rig lain: gerak pinggul diskalakan ke tinggi rig ini (tidak melayang / tenggelam). */
 function scaleHips(clip: THREE.AnimationClip, ratio: number) {
   const out = clip.clone();
+  // Panjang tulang lain (posisi / skala sendi) milik rig pemberi pinjaman: dibuang supaya tidak meregangkan
+  // rig ini (mis. tulang kepala Kira jauh lebih panjang → leher memanjang). holdMissing mengisinya dari rig sendiri.
+  out.tracks = out.tracks.filter((t) => /hips\.position$/i.test(t.name) || !/\.(position|scale)$/.test(t.name));
   for (const t of out.tracks) if (/hips\.position$/i.test(t.name)) for (let i = 0; i < t.values.length; i++) t.values[i] *= ratio;
   return out;
 }
