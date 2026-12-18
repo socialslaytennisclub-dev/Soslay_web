@@ -155,6 +155,9 @@ export const DEFAULT_ROSTER: OfficeAgent[] = [
       avatar: "/office/avatars/wanda.png",
       model: {
         url: "/office/characters/wanda.glb",
+        // Kepala & rambut besar dibanding badan (proporsi chibi): diperkecil dari bawaan 2,3 supaya kepalanya
+        // tampak seukuran pegawai perempuan lain.
+        height: 2.1,
         // Berdiri = Listening_Gesture; duduk di meja = Chair_Sit_Idle_F; meeting & town hall = Sit_Thumbs_Up_Right; pesta = Hip_Hop_Dance_4.
         clips: {
           idle: "Listening_Gesture",
