@@ -37,6 +37,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# backup database live dari `npm run rilis:live` (berisi data member — jangan di-commit)
+/backups/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
