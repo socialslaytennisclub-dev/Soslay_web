@@ -7,9 +7,9 @@ import * as THREE from "three";
 import type { AgentLook, OfficeAgent, RoomId } from "@/lib/office/types";
 import { Building, COURT, COURT_LAMPS } from "./Building";
 import { Chibi, type Pose } from "./Chibi";
+import { COURT_MODELS, CourtBall, CourtPhotographer, CourtPlayer, type CourtSpot, type Racket } from "./CourtPlayers";
 import type { MiaState } from "./mia";
 import { MIA } from "@/lib/office/roster";
-import { GEO } from "./geometry";
 import { PartyFx } from "./PartyFx";
 import { PADEL, ROOMS, ROOM_ORDER, rectCenter, type Place, type Rect } from "./layout";
 import { BankContext, MaterialBank } from "./materials";
@@ -231,42 +231,56 @@ function Lights({ daylight, litRooms, courtLights, padelLights }: { daylight: nu
   );
 }
 
-/** Bola padel: bolak-balik melintasi net (sumbu x), lebih rendah & cepat dari tenis. */
-function PadelBall() {
-  const ref = useRef<THREE.Mesh>(null);
-  useFrame(({ clock }) => {
-    const m = ref.current;
-    if (!m) return;
-    const t = clock.elapsedTime / 0.7;
-    const leg = Math.floor(t);
-    const k = t - leg;
-    const xa = PADEL.cx + (leg % 2 === 0 ? -4.6 : 4.6);
-    const xb = PADEL.cx + (leg % 2 === 0 ? 4.6 : -4.6);
-    const za = PADEL.cz + (leg % 2 === 0 ? -1.6 : 1.6);
-    const zb = PADEL.cz + (leg % 2 === 0 ? 1.6 : -1.6);
-    m.position.set(xa + (xb - xa) * k, 0.8 + Math.sin(k * Math.PI) * 0.9, za + (zb - za) * k);
-  });
-  return <mesh ref={ref} geometry={GEO.sphere} scale={0.1} material={useMemo(() => new THREE.MeshStandardMaterial({ color: "#e8ff3a", emissive: "#a8c400", emissiveIntensity: 0.3 }), [])} castShadow />;
-}
+type Hitter = { url: string; racket: Racket; spot: CourtSpot };
 
-/** Bola rally di lapangan saat mabar berlangsung. */
-function RallyBall() {
-  const ref = useRef<THREE.Mesh>(null);
-  useFrame(({ clock }) => {
-    const m = ref.current;
-    if (!m) return;
-    const t = clock.elapsedTime / 0.8;
-    const leg = Math.floor(t);
-    const k = t - leg;
-    const forward = leg % 2 === 0;
-    const z0 = COURT.cz - 6.2;
-    const z1 = COURT.cz + 6.2;
-    const xs = [COURT.cx - 2, COURT.cx + 2];
-    const xa = xs[leg % 2];
-    const xb = xs[(leg + 1) % 2];
-    m.position.set(xa + (xb - xa) * k, 0.9 + Math.sin(k * Math.PI) * 1.4, forward ? z0 + (z1 - z0) * k : z1 + (z0 - z1) * k);
-  });
-  return <mesh ref={ref} geometry={GEO.sphere} scale={0.11} material={useMemo(() => new THREE.MeshStandardMaterial({ color: "#d7ff00", emissive: "#a8c400", emissiveIntensity: 0.3 }), [])} castShadow />;
+/** Lama satu putaran rally (detik): tiap pemain memukul sekali per putaran, bola 4 kali menyeberang. */
+const TENNIS_PERIOD = 4.9;
+const PADEL_PERIOD = 4.2;
+
+/**
+ * Ganda campuran, urut giliran memukul: A-pria → B-pria → A-wanita → B-wanita (bola menyilang).
+ * Tenis: net melintang di sumbu z; sisi A menghadap +z.
+ */
+const TENNIS_HITTERS: Hitter[] = [
+  { url: COURT_MODELS.man, racket: "tennis", spot: { x: COURT.cx - 2, z: COURT.cz - 6.6, facing: 0 } },
+  { url: COURT_MODELS.man, racket: "tennis", spot: { x: COURT.cx + 2, z: COURT.cz + 6.6, facing: Math.PI } },
+  { url: COURT_MODELS.woman, racket: "tennis", spot: { x: COURT.cx + 2, z: COURT.cz - 5.2, facing: 0 } },
+  { url: COURT_MODELS.woman, racket: "tennis", spot: { x: COURT.cx - 2, z: COURT.cz + 5.2, facing: Math.PI } },
+];
+
+/** Padel: net di sumbu x; tiap sisi pria di belakang, wanita di depan (dekat net). */
+const PADEL_HITTERS: Hitter[] = [
+  { url: COURT_MODELS.man, racket: "padel", spot: { x: PADEL.cx - 5.6, z: PADEL.cz - 1.6, facing: Math.PI / 2 } },
+  { url: COURT_MODELS.man, racket: "padel", spot: { x: PADEL.cx + 5.6, z: PADEL.cz + 1.6, facing: -Math.PI / 2 } },
+  { url: COURT_MODELS.woman, racket: "padel", spot: { x: PADEL.cx - 2.6, z: PADEL.cz + 1.6, facing: Math.PI / 2 } },
+  { url: COURT_MODELS.woman, racket: "padel", spot: { x: PADEL.cx + 2.6, z: PADEL.cz - 1.6, facing: -Math.PI / 2 } },
+];
+
+// Sejajar net, tidak menempati bangku (bangku di z cz+2…cz+4).
+const TENNIS_PHOTOGRAPHER: CourtSpot = { x: COURT.x0 - 1.1, z: COURT.cz + 0.6, facing: Math.PI / 2 };
+const PADEL_PHOTOGRAPHER: CourtSpot = { x: PADEL.cx - 3.2, z: PADEL.z1 + 0.65, facing: Math.PI };
+
+/** Pemain lapangan (model GLB) + bola yang menyatu dengan pukulan mereka; chibi selama model dimuat. */
+function CourtGame({ hitters, period, room, focus, store, arc, idPrefix }: { hitters: Hitter[]; period: number; room: RoomId; focus: RoomId | null; store: OfficeStore; arc: number; idPrefix: string }) {
+  return (
+    <>
+      {hitters.map((h, i) => (
+        <CourtPlayer
+          key={i}
+          url={h.url}
+          racket={h.racket}
+          spot={h.spot}
+          slot={i}
+          slots={hitters.length}
+          period={period}
+          room={room}
+          focus={focus}
+          fallback={<Chibi id={`${idPrefix}-${i}`} look={PLAYER_LOOKS[i % PLAYER_LOOKS.length]} place={{ kind: "out" }} pose="rally" store={store} focus={focus} fixed={h.spot} phase={i * 0.4} />}
+        />
+      ))}
+      <CourtBall hitters={hitters} period={period} arc={arc} />
+    </>
+  );
 }
 
 function Scene(props: SceneProps) {
@@ -300,31 +314,15 @@ function Scene(props: SceneProps) {
 
       {live && (
         <>
-          {[
-            { x: COURT.cx - 2, z: COURT.cz - 6.6, f: 0 },
-            { x: COURT.cx + 2, z: COURT.cz - 5.2, f: 0 },
-            { x: COURT.cx + 2, z: COURT.cz + 6.6, f: Math.PI },
-            { x: COURT.cx - 2, z: COURT.cz + 5.2, f: Math.PI },
-          ].map((p, i) => (
-            <Chibi key={`p${i}`} id={`pemain-${i}`} look={PLAYER_LOOKS[i]} place={{ kind: "out" }} pose="rally" store={store} focus={focus} fixed={{ x: p.x, z: p.z, facing: p.f }} phase={i * 0.4} />
-          ))}
-          <Chibi id="fotografer" look={PHOTOGRAPHER_LOOK} place={{ kind: "out" }} pose="photo" store={store} focus={focus} fixed={{ x: COURT.x0 - 1.3, z: COURT.cz + 2.5, facing: Math.PI / 2 }} />
-          <RallyBall />
+          <CourtGame hitters={TENNIS_HITTERS} period={TENNIS_PERIOD} room="lapangan" focus={focus} store={store} arc={1.3} idPrefix="pemain" />
+          <CourtPhotographer spot={TENNIS_PHOTOGRAPHER} room="lapangan" focus={focus} fallback={<Chibi id="fotografer" look={PHOTOGRAPHER_LOOK} place={{ kind: "out" }} pose="photo" store={store} focus={focus} fixed={TENNIS_PHOTOGRAPHER} />} />
         </>
       )}
 
       {padelLive && (
         <>
-          {/* 2 lawan 2: tiap sisi satu di depan (dekat net) dan satu di belakang. */}
-          {[
-            { x: PADEL.cx - 5.6, z: PADEL.cz - 1.6, f: Math.PI / 2 },
-            { x: PADEL.cx - 2.6, z: PADEL.cz + 1.6, f: Math.PI / 2 },
-            { x: PADEL.cx + 5.6, z: PADEL.cz + 1.6, f: -Math.PI / 2 },
-            { x: PADEL.cx + 2.6, z: PADEL.cz - 1.6, f: -Math.PI / 2 },
-          ].map((p, i) => (
-            <Chibi key={`pd${i}`} id={`padel-${i}`} look={PLAYER_LOOKS[(i + 1) % PLAYER_LOOKS.length]} place={{ kind: "out" }} pose="rally" store={store} focus={focus} fixed={{ x: p.x, z: p.z, facing: p.f }} phase={i * 0.35} />
-          ))}
-          <PadelBall />
+          <CourtGame hitters={PADEL_HITTERS} period={PADEL_PERIOD} room="padel" focus={focus} store={store} arc={0.7} idPrefix="padel" />
+          <CourtPhotographer spot={PADEL_PHOTOGRAPHER} room="padel" focus={focus} offset={2.5} fallback={<Chibi id="fotografer-padel" look={PHOTOGRAPHER_LOOK} place={{ kind: "out" }} pose="photo" store={store} focus={focus} fixed={PADEL_PHOTOGRAPHER} />} />
         </>
       )}
     </BankContext.Provider>

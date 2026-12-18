@@ -198,7 +198,7 @@ function shuffle<T>(xs: T[], rnd: () => number): T[] {
   return a;
 }
 
-export type DemoScenes = { chat: string[]; meeting: string[]; party?: boolean; mainChat?: boolean; stand?: string[]; cafe?: string[]; fun?: string[]; off?: string[]; topic: string | null; seconds: number };
+export type DemoScenes = { chat: string[]; meeting: string[]; party?: boolean; mainChat?: boolean; stand?: string[]; cafe?: string[]; fun?: string[]; off?: string[]; play?: string[]; topic: string | null; seconds: number };
 
 /** Meeting dengan owner yang sedang berjalan: peserta (tanpa owner), topik, dan ruangannya. */
 type ActiveMeeting = { ids: string[]; topic: string | null; big: boolean; ownerId: string | null };
@@ -524,7 +524,11 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
   // Sesi per lapangan: tenis di lapangan tenis, padel di lapangan padel.
   const tennisSessions = useMemo(() => data.sessions.filter((s) => s.sport !== "padel"), [data.sessions]);
   const padelSessions = useMemo(() => data.sessions.filter((s) => s.sport === "padel"), [data.sessions]);
+  // Mode demo ?main=tenis,padel: sesi terdekat dianggap sedang berlangsung (melihat pemain di lapangan).
+  const demoPlay = data.demo ? (demoScenes?.play ?? []) : [];
   const liveOf = (base: OfficeSession | null, list: OfficeSession[]) => {
+    const sport = list[0]?.sport === "padel" ? "padel" : "tenis";
+    if (demoPlay.includes(sport) && list[0]) return list[0];
     if (!ready) return base;
     const all = [base, ...list].filter(Boolean) as OfficeSession[];
     return all.find((s) => Date.parse(s.startsAt) <= now && Date.parse(s.endsAt) > now) ?? (sim.start ? null : base);
@@ -545,7 +549,7 @@ export function OfficeModule({ initial, sim, demoScenes }: { initial: OfficeData
     for (const p of places.values()) if (roomOfPlace(p) === id) n++;
     if (id === "lobi" && mia.place.kind === "reception") n++;
     if (id === "lapangan" && live) n += 5;
-    if (id === "padel" && padelLive) n += 4;
+    if (id === "padel" && padelLive) n += 5;
     return n;
   };
   const waitingIn = (id: RoomId) =>
