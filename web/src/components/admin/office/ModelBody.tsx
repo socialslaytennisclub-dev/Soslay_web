@@ -128,6 +128,23 @@ function scaleHips(clip: THREE.AnimationClip, ratio: number) {
   return out;
 }
 
+/**
+ * Klip pinjaman tidak menggerakkan sendi yang tidak ada di rig peminjam (mis. jari): tanpa track, three
+ * mengembalikannya ke pose bind (jari lurus terbuka). Tahan sendi itu di frame pertama klip milik sendiri.
+ */
+function holdMissing(clip: THREE.AnimationClip, own: THREE.AnimationClip | undefined) {
+  if (!own) return clip;
+  const have = new Set(clip.tracks.map((t) => t.name));
+  const extra = own.tracks
+    .filter((t) => !have.has(t.name))
+    .map((t) => {
+      const n = t.getValueSize();
+      const Track = t.constructor as new (name: string, times: number[], values: number[]) => THREE.KeyframeTrack;
+      return new Track(t.name, [0], Array.from(t.values.slice(0, n)));
+    });
+  return extra.length ? new THREE.AnimationClip(clip.name, clip.duration, [...clip.tracks, ...extra]) : clip;
+}
+
 /** Translasi pinggul (root motion) di klip jalan: x/z dikunci ke frame pertama supaya jalan di tempat & loop mulus. */
 function inPlace(clip: THREE.AnimationClip) {
   const out = clip.clone();
@@ -287,6 +304,8 @@ function useCharacter(model: CharacterModel) {
       const trim = model.trim?.[name];
       if (clip && trim) clip = THREE.AnimationUtils.subclip(clip, `${clip.name}#${name}`, Math.round(trim[0] * 30), Math.round(trim[1] * 30), 30);
       if (clip && model.reverse?.includes(name)) clip = reversed(clip);
+      // Sesudah dipotong (subclip membuang key di luar rentang): sendi yang tidak digerakkan klip pinjaman ditahan.
+      if (clip && other) clip = holdMissing(clip, byName.get(model.clips?.idle ?? "idle") ?? gltf.animations[0]);
       if (clip) clips.set(name, clip);
     }
     // Tinggi sendi kaki terendah saat berdiri (pose dasar): batas bawah telapak selama duduk & transisi.
