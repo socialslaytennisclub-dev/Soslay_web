@@ -659,7 +659,8 @@ export function Chibi({ id, look, place, pose, store, focus, onSelect, instant =
     >
       {look.model ? (
         <ModelBoundary fallback={chibiBody}>
-          <Suspense fallback={null}>
+          {/* Selama file model diunduh, tampilkan chibi dulu supaya karakter langsung terlihat. */}
+          <Suspense fallback={chibiBody}>
             <ModelBody model={look.model} motion={motion} onStandUp={onStandUp} />
           </Suspense>
         </ModelBoundary>
