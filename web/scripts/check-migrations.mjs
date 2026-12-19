@@ -34,6 +34,20 @@ for (const file of (await readdir(dir)).filter((f) => f.endsWith(".sql")).sort()
   console.log(`✓ ${file}`);
 }
 
+// Setiap tabel tetap bisa ditambah kolom ber-default (19 Des). Postgres baru menolaknya bila baris tabel
+// dipakai sebagai nilai bawaan parameter fungsi — penyebab migrasi lama trips gagal di database kosong (PR #75).
+{
+  const failed = [];
+  const tables = `select format('%I', c.relname) t from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind in ('r', 'p') order by 1`;
+  for (const { t } of (await db.query(tables)).rows) {
+    await db.exec(`begin; alter table ${t} add column zz_cek boolean default true; rollback;`)
+      .catch(async (e) => { failed.push(e.message); await db.exec("rollback"); });
+  }
+  if (failed.length) throw new Error(`tabel tidak bisa ditambah kolom ber-default:\n  ${failed.join("\n  ")}`);
+  console.log("✓ semua tabel bisa ditambah kolom ber-default (tidak ada nilai bawaan fungsi bertipe baris tabel)");
+}
+
 // ── Uji perilaku ────────────────────────────────────────────────────────────
 const one = async (sql, params) => (await db.query(sql, params)).rows[0];
 const as = (uid) => db.exec(`select set_config('request.jwt.claim.sub', '${uid ?? ""}', false)`);
