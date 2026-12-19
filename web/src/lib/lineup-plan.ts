@@ -56,6 +56,25 @@ export const swapInRound = (matches: SessionMatch[], round: number, p: string, q
   return matches.map((m): SessionMatch => (m.round === round && !locked(m) ? { ...m, a: [sw(m.a[0]), sw(m.a[1])], b: [sw(m.b[0]), sw(m.b[1])] } : m));
 };
 
+/** Keadaan line-up activity yang menentukan hasil acak / tukar (MCP generate_lineup & update_lineup). */
+type LineupState = { players: string[]; levels: LevelWeights; courts: number; rounds: number; started: number; matches: SessionMatch[] };
+
+/** Hash FNV-1a 32-bit (8 hex) — cukup untuk mendeteksi perubahan, bukan pengaman. */
+function fnv1a(s: string) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, "0");
+}
+const matchRows = (list: SessionMatch[]) => list.map((m) => [m.round, m.court, m.a, m.b, m.scoreA, m.scoreB]);
+
+/**
+ * Sidik jari pratinjau MCP: peserta aktif (urut), level, format, ronde dimulai & line-up tersimpan — ditambah
+ * line-up hasil perubahan (`after`, update_lineup) supaya kode simpan hanya berlaku untuk tukar yang sama persis
+ * dengan pratinjau. Keadaan / isi tukar berubah → kode lain → simpan ditolak.
+ */
+export const lineupFingerprint = (s: LineupState, after?: SessionMatch[]) =>
+  fnv1a(JSON.stringify([s.players, s.players.map((p) => s.levels[p]), s.courts, s.rounds, s.started, matchRows(s.matches), after ? matchRows(after) : null]));
+
 /** Nama pendek pemain: nama depan; kalau ada yang sama, tambah inisial nama belakang. */
 export function shortNames(players: Pick<SessionParticipant, "id" | "name">[]) {
   const first = (n: string) => n.trim().split(/\s+/)[0] ?? n;

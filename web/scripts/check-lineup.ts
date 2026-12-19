@@ -7,7 +7,7 @@
  * banyak dari tanpa level, jumlah main tetap serata tanpa level, dan selisih level tim rata-rata turun.
  */
 import { generateLineup, lineupStats, seededRandom, type LineupMatch } from "../src/lib/americano";
-import { planLineup } from "../src/lib/lineup-plan";
+import { lineupFingerprint, planLineup, swapInRound } from "../src/lib/lineup-plan";
 import { check, done } from "./_check";
 
 const LEVELS = [1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6];
@@ -50,6 +50,17 @@ for (const [n, courts, rounds] of [[8, 2, 7], [10, 2, 6], [12, 3, 6], [16, 4, 5]
   const started = planLineup({ ...input, rand: seededRandom(482913), startedThrough: 3 });
   check(started.fromRound === 4 && JSON.stringify(started.matches.filter((m) => m.round <= 3)) === JSON.stringify(first.filter((m) => m.round <= 3)), "ronde yang sudah dimulai host ikut berubah");
   check(new Set(a.matches.map((m) => m.round)).size === 6, "ronde hasil acak tidak lengkap");
+
+  // Kode simpan update_lineup terikat ke isi tukar: tukar yang sama → kode sama; tukar lain / line-up berubah → kode lain.
+  const state = { players, levels, courts: 2, rounds: 6, started: 0, matches: a.matches };
+  const [r3a, r3b] = a.matches.find((m) => m.round === 3)!.a;
+  const [r3c] = a.matches.find((m) => m.round === 3)!.b;
+  const preview = lineupFingerprint(state, swapInRound(a.matches, 3, r3a, r3c));
+  check(preview === lineupFingerprint(state, swapInRound(a.matches, 3, r3a, r3c)), "tukar sama → kode simpan berbeda");
+  check(preview !== lineupFingerprint(state, swapInRound(a.matches, 3, r3b, r3c)), "tukar lain → kode simpan sama (bisa simpan yang tidak dipratinjau)");
+  check(preview !== lineupFingerprint(state, swapInRound(a.matches, 4, r3a, r3c)), "tukar ronde lain → kode simpan sama");
+  check(preview !== lineupFingerprint({ ...state, matches: b.matches.slice(1) }, swapInRound(a.matches, 3, r3a, r3c)), "line-up tersimpan berubah → kode simpan sama");
+  check(lineupFingerprint(state) !== preview, "kode generate sama dengan kode tukar");
 }
 
 check(gapWith < gapWithout * 0.85, `selisih level tim rata-rata tidak turun cukup: ${gapWithout.toFixed(1)} → ${gapWith.toFixed(1)}`);

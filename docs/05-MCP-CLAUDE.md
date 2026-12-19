@@ -33,7 +33,7 @@ Akun `MCP_ACTOR_EMAIL` butuh izin **Keuangan** di role-nya (lihat = Pencatat keu
 Alat line-up menyimpan lewat aksi admin `saveLineup` (izin edit Activities, sama dengan `update_activity`).
 Ronde yang sudah berskor tidak pernah diubah; lewat MCP ronde yang sudah dimulai (`current_round` /
 `started_rounds` dari Panel Host, atau ronde live otomatis di jam jadwal) juga dikunci. Kode acakan =
-`<seed>-<sidik jari>`; `update_lineup` memakai sidik jari saja. Sidik jari berubah bila peserta aktif, level,
+`<seed>-<sidik jari>`; kode `update_lineup` = sidik jari + hasil tukarnya (swaps lain saat simpan → ditolak). Sidik jari berubah bila peserta aktif, level,
 format court/ronde, ronde yang dimulai atau line-up tersimpan berubah sejak pratinjau → simpan ditolak, buat
 pratinjau baru. Helper bersama admin & MCP: `web/src/lib/lineup-plan.ts`.
 

@@ -1,8 +1,8 @@
 import "server-only";
-import { createHash, randomInt } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { z } from "zod";
 import { lineupStats, playableCourts, seededRandom, usesLineup, type LevelWeights } from "@/lib/americano";
-import { firstOpenRound, lineupLevels, lineupPlayers, planLineup, shortNames, swapInRound } from "@/lib/lineup-plan";
+import { firstOpenRound, lineupFingerprint, lineupLevels, lineupPlayers, planLineup, shortNames, swapInRound } from "@/lib/lineup-plan";
 import { DEFAULT_LINEUP_NTRP, SELF_LEVEL_NTRP } from "@/lib/player-level";
 import { isSessionEnded } from "@/lib/session-lock";
 import { saveLineup } from "@/server/admin/actions/play";
@@ -147,13 +147,9 @@ const forSave = (matches: SessionMatch[]) => matches.map(({ round, court, a, b }
 
 // ── generate_lineup ─────────────────────────────────────────────────────────
 
-/** Sidik jari keadaan activity saat pratinjau: peserta aktif (urut), level, format, ronde dimulai & line-up tersimpan. */
-const fingerprint = (c: Ctx) =>
-  createHash("sha256")
-    .update(JSON.stringify([c.ids, c.ids.map((p) => c.levels[p]), c.courts, c.rounds, c.started, c.s.matches.map((m) => [m.round, m.court, m.a, m.b, m.scoreA, m.scoreB])]))
-    .digest("hex")
-    .slice(0, 8);
-const CHANGED = "Peserta / format / line-up berubah sejak pratinjau — buat pratinjau baru (dry_run true) dan tunjukkan lagi ke owner.";
+/** Sidik jari pratinjau (lib/lineup-plan); `after` = line-up hasil tukar (update_lineup). */
+const fingerprint = (c: Ctx, after?: SessionMatch[]) => lineupFingerprint({ players: c.ids, levels: c.levels, courts: c.courts, rounds: c.rounds, started: c.started, matches: c.s.matches }, after);
+const CHANGED = "Peserta / format / line-up / isi tukar berubah sejak pratinjau — buat pratinjau baru (dry_run true) dan tunjukkan lagi ke owner.";
 
 const generateInput = z.object({
   activity: z.string().min(1).describe(ACTIVITY_REF),
@@ -260,9 +256,7 @@ async function update(args: z.infer<typeof updateInput>): Promise<ToolResult> {
   const c = await lineupContext(args.activity);
   if ("content" in c) return c;
   if (!c.s.matches.length) return text(`${c.head}\nBelum ada lineup, buat dengan generate_lineup.`, true);
-  const code = fingerprint(c);
   if (!args.dry_run && !args.code) return text("Belum ada kode pratinjau — panggil update_lineup dengan dry_run true dulu, tunjukkan ke owner, lalu simpan dengan code dari pratinjau itu.", true);
-  if (!args.dry_run && args.code?.toLowerCase() !== code) return text(CHANGED, true);
   let next = c.s.matches;
   for (const swap of args.swaps) {
     const res = applySwap(c, next, swap);
@@ -274,6 +268,9 @@ async function update(args: z.infer<typeof updateInput>): Promise<ToolResult> {
   const before = new Map(c.s.matches.map((m) => [key(m), m]));
   const changed = next.filter((m) => four(m) !== four(before.get(key(m))!));
   if (!changed.length) return text(`${c.head}\nTidak ada perubahan — line-up sudah sama.`);
+  // Kode terikat ke keadaan saat pratinjau DAN hasil tukarnya: swaps lain / line-up berubah → kode lain → ditolak.
+  const code = fingerprint(c, next);
+  if (!args.dry_run && args.code?.toLowerCase() !== code) return text(CHANGED, true);
   const diff = changed.flatMap((m) => [`Ronde ${m.round} · ${courtLine(c, before.get(key(m))!)}`, `  → ${courtLine(c, m)}`]);
   const restDiff = roundsOf(changed).flatMap((r) => {
     const [was, now] = [restingIn(c, c.s.matches, r), restingIn(c, next, r)];
