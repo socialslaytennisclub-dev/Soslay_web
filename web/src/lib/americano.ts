@@ -39,6 +39,9 @@ export type LevelWeights = Record<string, number>;
 
 const pairKey = (x: string, y: string) => (x < y ? `${x}|${y}` : `${y}|${x}`);
 
+/** Angka acak ber-seed (LCG) — kode acakan yang sama selalu memberi urutan yang sama (pratinjau MCP, demo, uji). */
+export const seededRandom = (seed: number) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+
 function shuffle<T>(list: T[], rand: () => number): T[] {
   const copy = [...list];
   for (let i = copy.length - 1; i > 0; i--) {

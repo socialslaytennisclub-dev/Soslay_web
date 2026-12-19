@@ -1,5 +1,6 @@
 import "server-only";
 import { DEFAULT_TARGET_POINTS } from "@/lib/americano";
+import { currentRoundOf } from "@/lib/rounds";
 import { DEFAULT_PODIUM_BONUS, toPodiumBonus } from "@/lib/standings";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { DataSession } from "./dataset";
@@ -22,6 +23,7 @@ export const DEFAULT_PLAY: SessionPlay = {
   podiumBonus: [...DEFAULT_PODIUM_BONUS],
   liveStartedAt: null,
   endedAt: null,
+  startedThrough: 0,
 };
 
 /** Urutkan nomor registrasi Kuyy secara alami: U2 sebelum U10. */
@@ -38,6 +40,8 @@ type PlayRow = {
   podium_bonus: number[] | null;
   live_started_at: string | null;
   ended_at: string | null;
+  current_round: number | null;
+  started_rounds: number[] | null;
   photo_album_url: string | null;
   photo_cover_path: string | null;
   photo_count: number | null;
@@ -82,7 +86,7 @@ export async function loadSessionPlay(session: DataSession, live: boolean): Prom
   const [play, roster, hosts, matches] = await Promise.all([
     supabase
       .from("sessions")
-      .select("match_format, court_count, round_count, target_points, score_entry, leaderboard_mode, show_live_leaderboard, podium_bonus, live_started_at, ended_at, photo_album_url, photo_cover_path, photo_count, photos_posted_at")
+      .select("match_format, court_count, round_count, target_points, score_entry, leaderboard_mode, show_live_leaderboard, podium_bonus, live_started_at, ended_at, current_round, started_rounds, photo_album_url, photo_cover_path, photo_count, photos_posted_at")
       .eq("id", id)
       .single<PlayRow>(),
     supabase
@@ -112,6 +116,9 @@ export async function loadSessionPlay(session: DataSession, live: boolean): Prom
   for (const r of ghostRows.data ?? []) ghostCounts.set(r.ghost_id as string, (ghostCounts.get(r.ghost_id as string) ?? 0) + 1);
 
   const p = play.data;
+  // Live otomatis di jam jadwal tanpa "Mulai Ronde" (current_round kosong): ronde live = session_live_round.
+  const autoLive = p && (p.live_started_at || session.startsAt.getTime() <= Date.now());
+  const liveRound = p?.current_round ?? (autoLive ? (currentRoundOf(matches.data ?? []) ?? 0) : 0);
   return {
     play: p
       ? {
@@ -125,6 +132,7 @@ export async function loadSessionPlay(session: DataSession, live: boolean): Prom
           podiumBonus: toPodiumBonus(p.podium_bonus),
           liveStartedAt: p.live_started_at,
           endedAt: p.ended_at,
+          startedThrough: Math.max(liveRound, ...(p.started_rounds ?? [])),
         }
       : DEFAULT_PLAY,
     roster: roster.data?.length

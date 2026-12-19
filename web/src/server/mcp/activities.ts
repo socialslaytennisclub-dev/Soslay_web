@@ -1,5 +1,6 @@
 import "server-only";
 import { wibAt, wibParts } from "@/lib/format";
+import { PUBLIC_SITE_URL } from "@/lib/wa-invite";
 import type { SessionInput } from "@/server/admin/actions/sessions";
 import { getDataset, type DataSession } from "@/server/admin/dataset";
 import { toRow } from "@/server/admin/session-rows";
@@ -12,6 +13,9 @@ import type { SessionDetail } from "@/server/admin/types";
  */
 
 // Data segar: panggilan MCP (runAsActor) tidak memakai cache dataset lintas request (lihat cachedLive di dataset.ts).
+
+export const ACTIVITY_REF = "ID activity, link admin-nya (…/admin/activities/<id>), slug, atau link halaman publiknya (…/activity/sesi/<slug>)";
+export const adminLink = (id: string) => `Buka di admin: ${PUBLIC_SITE_URL}/admin/activities/${id}`;
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
