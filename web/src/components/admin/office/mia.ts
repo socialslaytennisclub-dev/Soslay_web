@@ -14,6 +14,8 @@ export type MiaState = { place: Place; pose: Pose };
 const OUT: Place = { kind: "out" };
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const pickOne = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
+/** Kegiatan di luar meja resepsionis: sesudahnya Mia kembali ke resepsionis. */
+const AWAY_ACTS: ReadonlySet<Act> = new Set<Act>(["visit", "roam", "owner", "mingle", "mainChat"]);
 /** Lama tinggal (detik) setelah sampai di tempatnya. */
 const DWELL: Record<Exclude<Act, "out" | "party" | "partyExit" | "mainChat">, [number, number]> = {
   inside: [40, 90],
@@ -94,7 +96,7 @@ export function useMia({ present, party, mainChat, places, agents, store }: { pr
     const next = () => {
       const { places, agents } = inputs.current;
       const r = run.current;
-      const wasAway = r.act === "visit" || r.act === "roam" || r.act === "owner" || r.act === "mingle" || r.act === "mainChat";
+      const wasAway = AWAY_ACTS.has(r.act);
       // Jam istirahat: pegawai yang berdiri ngobrol di lobi (titik lobi yang terisi).
       const chatting = [...places.values()].flatMap((p) => (p.kind === "lobby" ? [p.spot] : []));
       if (r.act !== "mingle" && chatting.length && Math.random() < 0.55) return go("mingle", { kind: "mingle", spot: pickOne(chatting) }, "still");
