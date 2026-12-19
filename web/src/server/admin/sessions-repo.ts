@@ -1,5 +1,6 @@
 import "server-only";
-import { generateLineup, usesLineup, scoreTarget } from "@/lib/americano";
+import { generateLineup, usesLineup, scoreTarget, seededRandom } from "@/lib/americano";
+import { lineupPlayers } from "@/lib/lineup-plan";
 import { ratedLevelMap } from "@/lib/player-level";
 import { sessionClosesAt } from "@/lib/session-close";
 import { defaultSessionVenue, venueChoices } from "./catalog-repo";
@@ -131,9 +132,8 @@ export async function listSessions(query: SessionsQuery): Promise<SessionsResult
 
 /** Mode demo: line-up contoh (acak tetap per sesi), dua ronde pertama sudah berskor. */
 function demoLineup(sessionId: string, participants: SessionParticipant[], play: SessionDetail["play"]): SessionDetail["matches"] {
-  let seed = [...sessionId].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
-  const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
-  const players = participants.filter((p) => p.status !== "waitlisted").map((p) => p.id);
+  const rand = seededRandom([...sessionId].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7));
+  const players = lineupPlayers(participants).map((p) => p.id);
   const target = scoreTarget(play.matchFormat, play.targetPoints);
   const randInt = (max: number) => Math.floor(rand() * (max + 1));
   return generateLineup({ players, courts: play.courtCount, rounds: play.roundCount }, { rand, attempts: 8 }).map((m) => {
@@ -314,6 +314,7 @@ export async function getSessionDraft(fromId?: string): Promise<SessionDetail> {
         podiumBonus: source.play.podiumBonus ?? [...DEFAULT_PODIUM_BONUS],
         liveStartedAt: null,
         endedAt: null,
+        startedThrough: 0,
       },
       hosts: [],
       matches: [],

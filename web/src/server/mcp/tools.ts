@@ -14,8 +14,9 @@ import { localPhone, samePhone } from "@/lib/wa-invite";
 import { toKuyRows, type KuyRowInput } from "@/server/admin/kuy-import";
 import { getSession, venueOptions } from "@/server/admin/sessions-repo";
 import { saveSession, type SessionInput } from "@/server/admin/actions/sessions";
-import { describeChanges, findActivities, resolveActivityId, sessionInputFrom, shiftVisibleUntil } from "@/server/mcp/activities";
+import { ACTIVITY_REF, adminLink, describeChanges, findActivities, resolveActivityId, sessionInputFrom, shiftVisibleUntil } from "@/server/mcp/activities";
 import { FINANCE_TOOLS } from "@/server/mcp/finance";
+import { LINEUP_TOOLS } from "@/server/mcp/lineup";
 import { OFFICE_TOOLS } from "@/server/mcp/office";
 import { participantLine, paymentChange, paymentLock, pickParticipants, removeLock } from "@/server/mcp/participants";
 
@@ -134,7 +135,6 @@ async function toInput(args: ActivityArgs): Promise<{ input: ImportActivityInput
 
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const TIME = z.string().regex(/^\d{2}:\d{2}$/);
-const ACTIVITY_REF = "ID activity, link admin-nya (…/admin/activities/<id>), slug, atau link halaman publiknya (…/activity/sesi/<slug>)";
 const LEVELS = ["beginner", "beginner_intermediate", "intermediate", "intermediate_advanced", "advanced"] as const;
 
 const listInput = z.object({
@@ -240,7 +240,6 @@ async function loadActivity(ref: string) {
   const session = id ? await getSession(id) : null;
   return session ?? text(`Activity "${ref}" tidak ditemukan — cari dulu dengan list_activities.`, true);
 }
-const adminLink = (id: string) => `Buka di admin: ${PUBLIC_SITE_URL}/admin/activities/${id}`;
 
 const addInput = z.object({
   activity: z.string().min(1).describe(ACTIVITY_REF),
@@ -547,6 +546,7 @@ export const TOOLS = [
       return done.ok ? text(`${head}\n${done.message}`) : text(done.error, true);
     },
   },
+  ...LINEUP_TOOLS,
   ...FINANCE_TOOLS,
   ...OFFICE_TOOLS,
 ] as const;

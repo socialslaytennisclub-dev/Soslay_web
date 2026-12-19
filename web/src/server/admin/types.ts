@@ -368,6 +368,8 @@ export type SessionPlay = {
   podiumBonus: [number, number, number] | null;
   liveStartedAt: string | null;
   endedAt: string | null;
+  /** Ronde terjauh yang sudah dimulai (current_round / started_rounds, atau ronde live otomatis di jam jadwal); 0 = belum ada. */
+  startedThrough: number;
 };
 
 /** Member yang jadi crew sesi: host (akses Panel Host) atau fotografer. */

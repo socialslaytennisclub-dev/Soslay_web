@@ -2,11 +2,11 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { generateLineup, hasTargetTotal, lineupStats, playableCourts, type LevelWeights, type LineupMatch } from "@/lib/americano";
+import { hasTargetTotal, lineupStats, playableCourts } from "@/lib/americano";
 import { cx } from "@/lib/cx";
 import { useScoreDraft } from "@/hooks/useScoreDraft";
 import { correctSessionResult, saveLineup, saveMatchScore } from "@/server/admin/actions/play";
-import { lineupNtrp } from "@/lib/player-level";
+import { firstOpenRound, lineupLevels, lineupPlayers, planLineup, shortNames, swapInRound } from "@/lib/lineup-plan";
 import type { MatchFormat, SessionMatch, SessionParticipant } from "@/server/admin/types";
 import { FormCard, SingleChips, Toggle } from "../ui/AdminForm";
 import { AdminIcon } from "../ui/AdminIcon";
@@ -189,20 +189,6 @@ function NumberField({ label, suffix, value, onChange, disabled }: { label: stri
 
 // ── Match list & line-up ────────────────────────────────────────────────────
 
-/** Nama pendek di chip: nama depan; kalau ada yang sama, tambah inisial nama belakang. */
-function shortNames(players: SessionParticipant[]) {
-  const first = (n: string) => n.trim().split(/\s+/)[0] ?? n;
-  const count = new Map<string, number>();
-  for (const p of players) count.set(first(p.name).toLowerCase(), (count.get(first(p.name).toLowerCase()) ?? 0) + 1);
-  return new Map(
-    players.map((p) => {
-      const parts = p.name.trim().split(/\s+/);
-      const dup = (count.get(first(p.name).toLowerCase()) ?? 0) > 1 && parts.length > 1;
-      return [p.id, dup ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0]];
-    }),
-  );
-}
-
 /** Admin / Edit sesi — Match list & line-up (Figma ADM-12). Ganti / tukar pemain lewat dropdown di tiap slot court. */
 export function LineupCard({
   sessionId,
@@ -227,11 +213,11 @@ export function LineupCard({
   /** Diisi → kartu hanya informasi (mis. sesi belum disimpan). */
   disabledReason?: string;
 }) {
-  const players = useMemo(() => participants.filter((p) => p.status !== "waitlisted"), [participants]);
+  const players = useMemo(() => lineupPlayers(participants), [participants]);
   const ids = useMemo(() => players.map((p) => p.id), [players]);
   const names = useMemo(() => shortNames(players), [players]);
   // Level jadi penentu seri saat acak (partner tidak berulang tetap utama): nilai host → level profil → 3.0.
-  const levels = useMemo<LevelWeights>(() => Object.fromEntries(players.map((p) => [p.id, lineupNtrp(p.ratedNtrp, p.level)])), [players]);
+  const levels = useMemo(() => lineupLevels(players), [players]);
   const router = useRouter();
   const [scoring, setScoring] = useState<string | null>(null);
   const [correcting, setCorrecting] = useState(false);
@@ -256,12 +242,10 @@ export function LineupCard({
   const unknown = matches.some((m) => [...m.a, ...m.b].some((p) => !names.has(p)));
 
   const generate = () => {
-    // Ronde yang sudah ada skornya dipertahankan; acak mulai ronde pertama yang belum berskor.
-    const fromRound = lockedRounds.size ? Math.max(...lockedRounds) + 1 : 1;
-    const keep = matches.filter((m) => m.round < fromRound);
+    // Ronde yang sudah ada skornya dipertahankan; acak mulai ronde pertama yang belum berskor (sama dengan MCP generate_lineup).
+    const fromRound = firstOpenRound(matches);
     if (matches.length && !window.confirm(fromRound > 1 ? `Acak ulang Ronde ${fromRound}–${rounds}? Ronde yang sudah berskor tidak berubah.` : "Ganti line-up yang ada dengan acakan baru?")) return;
-    const plan = generateLineup({ players: ids, courts, rounds }, { fromRound, history: keep as LineupMatch[], levels });
-    setMatches([...keep, ...plan.map((m) => ({ ...m, scoreA: null, scoreB: null }))]);
+    setMatches(planLineup({ players: ids, matches, courts, rounds, levels }).matches);
     setRound(fromRound > rounds ? 1 : fromRound);
     setDirty(true);
   };
@@ -351,8 +335,7 @@ export function LineupCard({
   /** Ganti pemain di satu slot court lewat dropdown (Figma ADM-12): pemain terpilih bertukar tempat (pemain rest juga bisa). */
   const replaceSlot = (round: number, current: string, next: string) => {
     if (current === next) return;
-    const swap = (p: string) => (p === current ? next : p === next ? current : p);
-    setMatches((list) => list.map((m) => (m.round === round && !isLocked(m) ? { ...m, a: [swap(m.a[0]), swap(m.a[1])], b: [swap(m.b[0]), swap(m.b[1])] } : m)));
+    setMatches((list) => swapInRound(list, round, current, next, isLocked));
     setDirty(true);
   };
 

@@ -15,6 +15,9 @@ Kode: `web/src/app/api/mcp/route.ts`, `web/src/server/mcp/*`.
 | `preview_activity_import` | Cek tanpa menyimpan: venue yang dipakai, member yang cocok, yang belum daftar (ghost), yang dilewati |
 | `import_activity` | Buat activity + masukkan peserta (setelah admin setuju dengan preview). Opsional `cover_url` = gambar event Kuyy (static.kuyy.app): server mengunduh & meng-upload ke bucket `session-covers`, lalu jadi foto cover. Foto gagal diunduh → activity tetap dibuat tanpa cover |
 | `set_activity_cover` | Pasang / ganti foto cover activity yang sudah ada dengan gambar event Kuyy |
+| `generate_lineup` | Line-up acak mabar per ronde (Americano / Rotating Partner) — aturan sama dengan tombol "Generate otomatis / Acak ulang" admin. Default pratinjau + kode acakan; simpan dengan `dry_run: false` + `code` yang sama (tersimpan persis sama dengan pratinjau) |
+| `get_lineup` | Line-up tersimpan per ronde (Tim A vs Tim B, skor, yang istirahat) + ringkasan: jumlah main, partner berulang, istirahat dua ronde berturut-turut, selisih level tim, level & sumbernya, id pemain |
+| `update_lineup` | Tukar pemain per ronde (main ↔ main, atau yang istirahat masuk menggantikan). Default pratinjau sebelum → sesudah + kode; simpan dengan `dry_run: false` + `code` yang sama |
 | `finance_overview` | Keuangan: akun + saldo hari ini, kategori pemasukan / pengeluaran |
 | `list_transactions` | Cari transaksi (tanggal, akun, jenis, kata kunci, nominal) — cek sudah dicatat atau belum |
 | `record_transaction` | Catat pemasukan / pengeluaran / transfer (sama dengan Keuangan → Catat transaksi) |
@@ -26,6 +29,15 @@ Kode: `web/src/app/api/mcp/route.ts`, `web/src/server/mcp/*`.
 Semua alat keuangan default `dry_run: true` (pratinjau); simpan dengan `dry_run: false` setelah admin setuju.
 Transaksi dengan tanggal, nominal & akun yang sama ditahan (`allow_duplicate: true` bila memang transaksi baru).
 Akun `MCP_ACTOR_EMAIL` butuh izin **Keuangan** di role-nya (lihat = Pencatat keuangan cukup untuk mencatat). Mengubah / menghapus transaksi yang dicatat orang lain butuh izin Keuangan penuh (edit); Pencatat hanya bisa mengoreksi catatannya sendiri.
+
+Alat line-up menyimpan lewat aksi admin `saveLineup` (izin edit Activities, sama dengan `update_activity`).
+Ronde yang sudah berskor tidak pernah diubah; lewat MCP ronde yang sudah dimulai (`current_round` /
+`started_rounds` dari Panel Host, atau ronde live otomatis di jam jadwal) juga dikunci. Kode acakan =
+`<seed>-<sidik jari>`; `update_lineup` memakai sidik jari saja. Sidik jari berubah bila peserta aktif, level,
+format court/ronde, ronde yang dimulai atau line-up tersimpan berubah sejak pratinjau → simpan ditolak, buat
+pratinjau baru. Helper bersama admin & MCP: `web/src/lib/lineup-plan.ts`.
+
+> Acak line-up mabar Sabtu ini. · Tukar Andi dengan Budi di ronde 3.
 
 ### Keuangan: dua sumber dana
 
