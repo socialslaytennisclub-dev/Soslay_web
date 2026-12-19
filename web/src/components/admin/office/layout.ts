@@ -482,26 +482,24 @@ const GREET_PASS: Vec2 = [GREET[0], GREET[1]];
 
 /** Jalan pintas di dalam ruang owner (tanpa lewat pintu): meja PA ↔ kursi tamu, dan owner ↔ mampir ke meja PA. */
 function ownerRoomRoute(from: Place, to: Place): Vec2[] | null {
-  const own = from.kind === "desk" ? from : to.kind === "desk" ? to : null;
+  const desk = from.kind === "desk" ? from : to.kind === "desk" ? to : null;
+  if (!desk || desk.desk.room !== "owner") return null;
+  const seat = deskSeat(desk.desk);
   const pa = from.kind === "visit" ? from : to.kind === "visit" ? to : null;
-  if (own?.desk.big && own.desk.room === "owner" && pa && pa.desk.room === "owner" && !pa.desk.big) {
+  const chat = from.kind === "ownerchat" ? from : to.kind === "ownerchat" ? to : null;
+  let path: Vec2[];
+  if (desk.desk.big && pa && pa.desk.room === "owner" && !pa.desk.big) {
     // Dari kursi owner lurus ke lorong, menyusuri lorong, lalu memutar di belakang kursi PA ke sampingnya.
-    const seat = deskSeat(own.desk);
     const v = visitSpot(pa.desk, pa.owner);
     const back = behindVisit(pa.desk, v);
-    const path: Vec2[] = [seat, [OWNER_LANE_X, seat[1]], [OWNER_LANE_X, back[1]], back, v];
-    return from === own ? path : path.reverse();
-  }
-  const desk = from.kind === "desk" ? from : to.kind === "desk" ? to : null;
-  const chat = from.kind === "ownerchat" ? from : to.kind === "ownerchat" ? to : null;
-  if (!desk || !chat || desk.desk.room !== "owner" || desk.desk.big) return null;
-  const seat = deskSeat(desk.desk);
-  const guest = ownerGuestSeat(chat.seat);
-  const gap = OWNER_LANE_X;
-  // Masuk kursi tamu lewat celah di sebelah kirinya (bukan dari belakang sandaran).
-  const side = guest[0] - 0.65;
-  const path: Vec2[] = [seat, [gap, seat[1]], [gap, OWNER_AISLE_Z], [side, OWNER_AISLE_Z], [side, guest[1]], guest];
-  return from.kind === "desk" ? path : path.reverse();
+    path = [seat, [OWNER_LANE_X, seat[1]], [OWNER_LANE_X, back[1]], back, v];
+  } else if (!desk.desk.big && chat) {
+    // Meja PA → kursi tamu: masuk lewat celah di sebelah kiri kursi (bukan dari belakang sandaran).
+    const guest = ownerGuestSeat(chat.seat);
+    const side = guest[0] - 0.65;
+    path = [seat, [OWNER_LANE_X, seat[1]], [OWNER_LANE_X, OWNER_AISLE_Z], [side, OWNER_AISLE_Z], [side, guest[1]], guest];
+  } else return null;
+  return from === desk ? path : path.reverse();
 }
 
 /** Jalur dari HUB ke tempat tujuan (titik pertama = HUB). */
