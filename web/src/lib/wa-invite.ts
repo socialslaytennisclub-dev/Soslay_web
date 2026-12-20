@@ -1,4 +1,3 @@
-import { fmtDayDate, fmtTime } from "@/lib/checkout";
 import { firstName } from "@/lib/text";
 
 /**
@@ -176,22 +175,23 @@ export function orderShippedMessage(o: {
   ].join("\n");
 }
 
-/** Sesi Mabar tempat pesanan Pickup diambil (order.shop.pickup); null = sesi sudah dihapus. */
-type PickupSessionInfo = { title: string; startsAt: string; endsAt: string; venue: string } | null;
+/**
+ * Sesi Mabar tempat pesanan Pickup diambil, sudah diformat pemanggil (`when` = "Min, 21 Des 2026 · 07.00–10.00 WIB").
+ * null = sesi kosong (dihapus) atau sudah lewat.
+ */
+type PickupSessionInfo = { title: string; when: string; venue: string } | null;
 
 /**
- * Tiga baris sesi pickup (judul, hari-tanggal & jam WIB, venue). Sesi kosong / sudah lewat → satu baris ajakan atur
- * ulang (owner, 20 Des 2026); `member` = pembeli punya akun → bisa pilih sesi lain sendiri di web app.
+ * Tiga baris sesi pickup (judul, waktu, venue). Sesi kosong / sudah lewat → satu baris ajakan atur ulang
+ * (owner, 20 Des 2026); `member` = pembeli punya akun → bisa pilih sesi lain sendiri di web app.
  */
-function pickupSessionLines(session: PickupSessionInfo, member: boolean, now: Date): string[] {
-  if (!session || new Date(session.endsAt) < now) {
-    return [`Sesi Mabar yang dipilih sudah lewat. Balas chat ini ya Kak, biar kami atur ke sesi berikutnya${member ? ", atau pilih sesi lain di web app slayclub.id" : ""} 🙏`];
-  }
-  return [`📍 *${session.title}*`, `🗓️ ${fmtDayDate(session.startsAt)} · ${fmtTime(session.startsAt)}–${fmtTime(session.endsAt)} WIB`, `🏟️ ${session.venue}`];
+function pickupSessionLines(session: PickupSessionInfo, member: boolean): string[] {
+  if (!session) return [`Sesi Mabar yang dipilih sudah lewat. Balas chat ini ya Kak, biar kami atur ke sesi berikutnya${member ? ", atau pilih sesi lain di web app slayclub.id" : ""} 🙏`];
+  return [`📍 *${session.title}*`, `🗓️ ${session.when}`, `🏟️ ${session.venue}`];
 }
 
 /** Order Pickup Mabar lunas, sedang disiapkan (status Diproses): dibawa host ke sesi yang dipilih. */
-export function orderPickupProcessingMessage(o: { name: string; code: string; products: string[]; total: string; pickup: PickupSessionInfo; member: boolean; now?: Date }): string {
+export function orderPickupProcessingMessage(o: { name: string; code: string; products: string[]; total: string; pickup: PickupSessionInfo; member: boolean }): string {
   return [
     `${greetKak(o.name)} 👋`,
     "",
@@ -203,14 +203,14 @@ export function orderPickupProcessingMessage(o: { name: string; code: string; pr
     "📦 Status: *Sedang diproses*",
     "Pesanan Kakak sedang kami siapkan dan nanti dibawa host ke Mabar Session yang Kakak pilih:",
     "",
-    ...pickupSessionLines(o.pickup, o.member, o.now ?? new Date()),
+    ...pickupSessionLines(o.pickup, o.member),
     "",
     "Kami kabari lagi begitu pesanan siap diambil. Kalau ada pertanyaan, langsung balas chat ini aja ya Kak 🙌",
   ].join("\n");
 }
 
 /** Order Pickup Mabar siap diambil di sesi (status Siap diambil). `member` → detail pengambilan di web app slayclub.id. */
-export function orderReadyPickupMessage(o: { name: string; code: string; products: string[]; pickup: PickupSessionInfo; member: boolean; now?: Date }): string {
+export function orderReadyPickupMessage(o: { name: string; code: string; products: string[]; pickup: PickupSessionInfo; member: boolean }): string {
   return [
     `${greetKak(o.name)} 🎾`,
     "",
@@ -219,7 +219,7 @@ export function orderReadyPickupMessage(o: { name: string; code: string; product
     ...o.products.map((p) => `🛍️ ${p}`),
     "",
     "Bisa langsung diambil ke host pas Mabar Session:",
-    ...pickupSessionLines(o.pickup, o.member, o.now ?? new Date()),
+    ...pickupSessionLines(o.pickup, o.member),
     "",
     `Cukup tunjukkan kode *#${o.code}* ke host, boleh diwakilkan juga.`,
     ...(o.member ? ["Detail pengambilan juga bisa dilihat di web app slayclub.id ya Kak."] : []),
