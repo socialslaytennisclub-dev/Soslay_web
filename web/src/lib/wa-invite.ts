@@ -201,7 +201,7 @@ export function orderPickupProcessingMessage(o: { name: string; code: string; pr
     `💰 Total: ${o.total}`,
     "",
     "📦 Status: *Sedang diproses*",
-    "Pesanan Kakak sedang kami siapkan dan nanti dibawa host ke Mabar Session yang Kakak pilih:",
+    `Pesanan Kakak sedang kami siapkan dan nanti dibawa host ke Mabar Session yang Kakak pilih${o.pickup ? ":" : "."}`,
     "",
     ...pickupSessionLines(o.pickup, o.member),
     "",
@@ -209,7 +209,10 @@ export function orderPickupProcessingMessage(o: { name: string; code: string; pr
   ].join("\n");
 }
 
-/** Order Pickup Mabar siap diambil di sesi (status Siap diambil). `member` → detail pengambilan di web app slayclub.id. */
+/**
+ * Order Pickup Mabar siap diambil di sesi (status Siap diambil). `member` → detail pengambilan di web app slayclub.id.
+ * Sesi kosong / lewat: tanpa baris "Bisa langsung diambil…" & penutup "nggak bisa datang" (Steve, 20 Des 2026).
+ */
 export function orderReadyPickupMessage(o: { name: string; code: string; products: string[]; pickup: PickupSessionInfo; member: boolean }): string {
   return [
     `${greetKak(o.name)} 🎾`,
@@ -218,13 +221,12 @@ export function orderReadyPickupMessage(o: { name: string; code: string; product
     "",
     ...o.products.map((p) => `🛍️ ${p}`),
     "",
-    "Bisa langsung diambil ke host pas Mabar Session:",
+    ...(o.pickup ? ["Bisa langsung diambil ke host pas Mabar Session:"] : []),
     ...pickupSessionLines(o.pickup, o.member),
     "",
-    `Cukup tunjukkan kode *#${o.code}* ke host, boleh diwakilkan juga.`,
+    `${o.pickup ? "Cukup" : "Nanti cukup"} tunjukkan kode *#${o.code}* ke host, boleh diwakilkan juga.`,
     ...(o.member ? ["Detail pengambilan juga bisa dilihat di web app slayclub.id ya Kak."] : []),
-    "",
-    "Kalau ternyata nggak bisa datang, kabari kami ya Kak biar diatur ke sesi lain 🙏",
+    ...(o.pickup ? ["", "Kalau ternyata nggak bisa datang, kabari kami ya Kak biar diatur ke sesi lain 🙏"] : []),
   ].join("\n");
 }
 
