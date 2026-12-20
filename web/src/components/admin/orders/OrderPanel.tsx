@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { formatRupiahPlain, TIER_LABEL } from "@/lib/admin-labels";
 import { fmtDate, fmtDayDate, fmtTime, isJntCourier, JNT_TRACK_URL, MAX_REJECTIONS, pointsFor, REJECT_REASONS, SHIPPING_LABEL, STAGE, trackingUrlError, type StageTone } from "@/lib/checkout";
-import { displayPhone, orderCompletedMessage, orderPaymentReminderMessage, orderProcessingMessage, orderShippedMessage, waLink, waNumber } from "@/lib/wa-invite";
+import { displayPhone, orderCompletedMessage, orderPaymentReminderMessage, orderPickupProcessingMessage, orderProcessingMessage, orderReadyPickupMessage, orderShippedMessage, waLink, waNumber } from "@/lib/wa-invite";
 import type { ShopBank } from "@/content/checkout";
 import { dateLabel, todayWib } from "@/lib/finance/format";
 import { reviewPayment, updateOrder, type OrderUpdate } from "@/server/admin/actions/orders";
@@ -28,10 +28,11 @@ const ago = (iso: string) => {
 
 /** Panel detail order (kanan di desktop, di atas daftar di HP). Order checkout website: verifikasi transfer (ADM-03). */
 /**
- * Template WA per status (ikon chat di Customer): pengingat bayar · diproses · dikirim · selesai.
- * Status lain (verifikasi, siap diambil, dibatalkan) → chat kosong. Order lama / Kuy (tanpa data checkout):
+ * Template WA per status (ikon chat di Customer): pengingat bayar · diproses · dikirim · siap diambil · selesai.
+ * Status lain (verifikasi, dibatalkan) → chat kosong. Order lama / Kuy (tanpa data checkout):
  * diproses · dikirim · selesai dari kurir & resi yang dicatat admin; pengingat bayar hanya order website.
- * Pickup: hanya pengingat bayar & selesai (template diproses / dikirim menyebut kurir & resi).
+ * Pickup Mabar: pengingat bayar · diproses · siap diambil · selesai versi pickup (sesi, jam & venue dari shop.pickup;
+ * sesi kosong / lewat → ajakan atur ulang). Tidak ada template dikirim (pickup tidak lewat kurir).
  */
 function chatTemplate(order: OrderDetail, shop: OrderDetail["shop"], bank: ShopBank | null, jntEta: string | null, isManual: boolean): { text: string; label: string } | null {
   const products = order.items.map((i) => `${i.name}${i.variant ? ` (${i.variant})` : ""} ×${i.quantity}`);
@@ -63,7 +64,7 @@ function chatTemplate(order: OrderDetail, shop: OrderDetail["shop"], bank: ShopB
       };
     }
     case "processing":
-      if (method === "pickup") return null;
+      if (shop?.method === "pickup") return { label: "info pesanan diproses", text: orderPickupProcessingMessage({ ...base, products, total, pickup: shop.pickup, member }) };
       return {
         label: "info pesanan diproses",
         text: orderProcessingMessage({
@@ -89,8 +90,11 @@ function chatTemplate(order: OrderDetail, shop: OrderDetail["shop"], bank: ShopB
           member,
         }),
       };
+    case "ready_pickup":
+      if (shop?.method !== "pickup") return null;
+      return { label: "info siap diambil", text: orderReadyPickupMessage({ ...base, products, pickup: shop.pickup, member }) };
     case "completed":
-      return { label: "info pesanan selesai", text: orderCompletedMessage({ ...base, productNames: order.items.map((i) => i.name) }) };
+      return { label: "info pesanan selesai", text: orderCompletedMessage({ ...base, productNames: order.items.map((i) => i.name), pickup: method === "pickup" }) };
     default:
       return null;
   }
