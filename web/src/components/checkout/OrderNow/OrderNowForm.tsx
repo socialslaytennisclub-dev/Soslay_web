@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { OptionChips } from "@/components/ui";
 import { productPage, type Product, type ProductOptionGroup } from "@/content/products";
+import { markSoldOut, selectOption, type VariantStock } from "@/lib/variant-stock";
 import { MIN_PASSWORD } from "@/lib/auth";
 import { cartCount, cartItemKey, type CartItem } from "@/lib/cart";
 import { rp, variantLabel } from "@/lib/checkout";
@@ -19,7 +20,7 @@ import { Card } from "../CheckoutParts";
 import cx2 from "../Checkout.module.css";
 import styles from "./OrderNow.module.css";
 
-type PickerProduct = Pick<Product, "slug" | "name" | "price" | "image" | "stock"> & { options: ProductOptionGroup[] };
+type PickerProduct = Pick<Product, "slug" | "name" | "price" | "image" | "stock"> & { options: ProductOptionGroup[]; variants?: VariantStock[] };
 /**
  * Order Now (/ordernow): pilih produk + (belum login) data akun + pengiriman dalam satu halaman.
  * Pengiriman, ringkasan & tombol memakai CheckoutForm; pesanan dibuat lewat orderNow (daftar + order).
@@ -180,21 +181,22 @@ function VariantPicker({ product, onAdd }: { product: PickerProduct; onAdd: (opt
   const [selection, setSelection] = useState<Record<string, string>>(() => Object.fromEntries(product.options.filter((g) => g.values.length === 1).map((g) => [g.key, g.values[0].value])));
   const [missing, setMissing] = useState<Record<string, string>>({});
   const [qty, setQty] = useState(1);
+  const options = markSoldOut(product.options, product.variants, selection);
   const submit = () => {
-    const m = Object.fromEntries(product.options.filter((g) => !selection[g.key]).map((g) => [g.key, productPage.chooseFirst(g.label)]));
+    const m = Object.fromEntries(options.filter((g) => !selection[g.key]).map((g) => [g.key, productPage.chooseFirst(g.label)]));
     setMissing(m);
     if (!Object.keys(m).length) onAdd(selection, qty);
   };
   return (
     <div className={styles.picker}>
-      {product.options.map((g) => (
+      {options.map((g) => (
         <OptionChips
           key={g.key}
           label={g.label}
           options={g.values}
           value={selection[g.key]}
           onChange={(v) => {
-            setSelection((s) => ({ ...s, [g.key]: v }));
+            setSelection((s) => selectOption(product.options, product.variants, s, g.key, v));
             setMissing((m) => ({ ...m, [g.key]: "" }));
           }}
           error={missing[g.key] || undefined}

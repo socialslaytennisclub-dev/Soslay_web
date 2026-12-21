@@ -125,6 +125,7 @@ export const getShopCatalog = cache(async (): Promise<ShopCatalog> => {
       options: productOptions(p, contentDetail?.options),
       gallery: images.length ? images.map((i) => ({ src: i.path, alt: i.alt || p.name, position: i.position ?? undefined })) : (contentDetail?.gallery ?? []),
       sizeGuide: p.show_size_guide,
+      variants: p.product_variants.map((v) => ({ options: v.options ?? {}, stock: v.stock })),
     };
   }
   return { products, details };

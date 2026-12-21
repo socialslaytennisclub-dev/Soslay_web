@@ -27,6 +27,15 @@ export function isSessionFinished({ status, endedAt, endsAt, now = new Date() }:
   return status === "published" && sessionClosesAt(endsAt) < now.getTime();
 }
 
+/**
+ * Sesi sedang berlangsung (sama dengan fase "live" halaman sesi member): published, sudah mulai (jam mulai lewat
+ * atau "Mulai Ronde" ditekan) dan belum selesai.
+ */
+export function isSessionLive({ status, startsAt, endsAt, endedAt, liveStartedAt, now = new Date() }: { status: string; startsAt: string | Date; endsAt: string | Date; endedAt: string | null; liveStartedAt: string | null; now?: Date }): boolean {
+  if (status !== "published" || isSessionFinished({ status, endedAt, endsAt, now })) return false;
+  return Boolean(liveStartedAt) || new Date(startsAt).getTime() <= now.getTime();
+}
+
 export function participantsLockReason({ startsAt, status, endedAt, scoredMatches, checkedIn, now = new Date() }: SessionLockInput): string | null {
   if (isSessionEnded({ status, endedAt })) return "Sesi sudah selesai — data peserta & absensi terkunci.";
   if (new Date(startsAt).getTime() <= now.getTime()) return "Sesi sudah dimulai — data peserta & absensi tidak bisa dihapus.";

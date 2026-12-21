@@ -124,9 +124,9 @@ export function MultiChips<T extends string>({ label, options, values, onChange 
 }
 
 /** Kartu form admin: judul + subjudul + isi. */
-export function FormCard({ title, subtitle, action, children }: { title: string; subtitle?: string; action?: ReactNode; children: ReactNode }) {
+export function FormCard({ id, title, subtitle, action, children }: { id?: string; title: string; subtitle?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className={styles.card}>
+    <section id={id} className={styles.card}>
       <header className={styles.cardHeader}>
         <div>
           <h2 className={styles.cardTitle}>{title}</h2>

@@ -127,7 +127,7 @@ export async function uploadSessionCover(formData: FormData): Promise<{ ok: true
   const result = await uploadPublicImage({ bucket: COVER_BUCKET, file: formData.get("file"), folder: monthKey(new Date()), maxBytes: COVER_MAX_BYTES });
   if (!result.ok) return result;
 
-  await audit(auth.userId, "session.cover_upload", "session_cover", result.path);
+  await audit(auth.userId, "mengupload foto cover sesi", "session_cover", result.path);
   return { ok: true, url: result.url };
 }
 

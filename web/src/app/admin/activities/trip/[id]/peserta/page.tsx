@@ -10,7 +10,9 @@ import { AdminIcon } from "@/components/admin/ui/AdminIcon";
 import { AdminButton, Badge } from "@/components/admin/ui/AdminUI";
 import { formatRupiahPlain } from "@/lib/admin-labels";
 import { cx } from "@/lib/cx";
-import { settlementDue, shortDate, todayWib, tripRange } from "@/lib/trips";
+import { fmtTime } from "@/lib/checkout";
+import { wibParts } from "@/lib/format";
+import { dayLabel, settlementDue, shortDate, todayWib, tripRange } from "@/lib/trips";
 import { getDataset } from "@/server/admin/dataset";
 import { getFinanceAccess, getPaymentAccounts } from "@/server/admin/finance-repo";
 import { getTrip, singlesRevenue, tripDisplayStatus, tripSummary } from "@/server/admin/trips-repo";
@@ -115,7 +117,8 @@ export default async function TripPaymentsPage({ params }: PageProps<"/admin/act
           </header>
           <div className={styles.singleGrid}>
             {trip.activities.map((a) => {
-              const when = new Intl.DateTimeFormat("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).format(new Date(a.startsAt)).replace(/\./g, "");
+              // "Min, 27 Des · 07.00" — titik singkatan dibuang dari tanggal saja, jam tetap "07.00".
+              const when = `${dayLabel(wibParts(a.startsAt).date)} · ${fmtTime(a.startsAt)}`;
               const quota = a.singleQuota ?? Math.max(a.capacity - a.bundled, 0);
               return (
                 <Link key={a.id} href={`/admin/activities/${a.id}`} className={styles.singleCard}>

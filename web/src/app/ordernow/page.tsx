@@ -26,7 +26,7 @@ export default async function OrderNowPage({ searchParams }: PageProps<"/orderno
   const loggedIn = base.demo ? jar.has(DEMO_MEMBER_COOKIE) : base.loggedIn;
   // Tamu: alamat kosong (bukan alamat contoh demo).
   const ctx = loggedIn ? base : { ...base, loggedIn, recipient: { name: "", phone: "", address: "", city: "", postalCode: "" }, pin: null };
-  const products = catalog.products.map((p) => ({ slug: p.slug, name: p.name, price: p.price, image: p.image, stock: p.stock, options: catalog.details[p.slug]?.options ?? [] }));
+  const products = catalog.products.map((p) => ({ slug: p.slug, name: p.name, price: p.price, image: p.image, stock: p.stock, options: catalog.details[p.slug]?.options ?? [], variants: catalog.details[p.slug]?.variants }));
   const here = `/ordernow${initial ? `?produk=${encodeURIComponent(initial)}` : ""}`;
   return (
     <>

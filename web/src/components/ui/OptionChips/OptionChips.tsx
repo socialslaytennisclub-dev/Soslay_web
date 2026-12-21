@@ -4,7 +4,8 @@ import { useId, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
 import styles from "./OptionChips.module.css";
 
-export type OptionChipValue = { value: string; label: string; hex?: string };
+/** soldOut: stok habis → tampil "Habis" dan tidak bisa dipilih. */
+export type OptionChipValue = { value: string; label: string; hex?: string; soldOut?: boolean };
 
 type OptionChipsProps = {
   label: string;
@@ -39,14 +40,15 @@ export function OptionChips({ label, options, value, onChange, aside, error }: O
         {options.map((option) => (
           <label
             key={option.value}
-            className={cx(styles.option, isSwatch ? styles.swatch : styles.chip)}
-            title={isSwatch ? option.label : undefined}
+            className={cx(styles.option, isSwatch ? styles.swatch : styles.chip, option.soldOut && styles.soldOut)}
+            title={isSwatch ? `${option.label}${option.soldOut ? " · Habis" : ""}` : undefined}
           >
             <input
               type="radio"
               name={name}
               value={option.value}
               checked={option.value === value}
+              disabled={option.soldOut}
               onChange={() => onChange(option.value)}
               className="visually-hidden"
             />
@@ -56,6 +58,7 @@ export function OptionChips({ label, options, value, onChange, aside, error }: O
               option.label
             )}
             {isSwatch && <span className="visually-hidden">{option.label}</span>}
+            {option.soldOut && <span className={isSwatch ? "visually-hidden" : styles.soldOutTag}>Habis</span>}
           </label>
         ))}
       </div>

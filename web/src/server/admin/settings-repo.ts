@@ -1,6 +1,7 @@
 import "server-only";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { auditActionLabel } from "@/lib/admin-labels";
 import { DEMO_NOW, TIERS } from "./demo-data";
 import type { AdminModule, AppSettings, AuditEntry, Integration, ModuleAccess, RolePermissions, StaffMember } from "./types";
 import { CONTACT_EMAIL, WHATSAPP_DISPLAY } from "@/content/social";
@@ -116,7 +117,7 @@ export async function listAuditLog(): Promise<AuditEntry[]> {
       .limit(20);
     return (data ?? []).map((e) => ({
       actor: ((e.staff_members as unknown as { full_name: string } | null)?.full_name ?? "Sistem").split(" ")[0],
-      action: e.action as string,
+      action: auditActionLabel(e.action as string),
       at: e.created_at as string,
     }));
   }
