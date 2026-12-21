@@ -27,7 +27,7 @@ import { HostList } from "./HostList";
 import { PaymentCell, useParticipantPayment, viaLabel } from "./ParticipantPayment";
 import { ParticipantsDrawer } from "./ParticipantsDrawer";
 import { WaInviteLink } from "./WaInviteLink";
-import { FormatCard, LINEUP_ANCHOR, LineupCard, type PlayForm } from "./PlayCards";
+import { FormatCard, LineupCard, type PlayForm } from "./PlayCards";
 import { SessionKudos } from "./SessionKudos";
 import { SessionReviews } from "./SessionReviews";
 import styles from "./SessionEditor.module.css";
@@ -689,7 +689,7 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
             locked={session.matches.some((m) => m.scoreA !== null)}
             bonusLocked={isSessionEnded({ status: session.status, endedAt: session.play.endedAt })}
             legacyBonus={session.play.podiumBonus === null}
-            deskHref={live && usesLineup(play.matchFormat) && play.matchFormat === session.play.matchFormat ? `#${LINEUP_ANCHOR}` : undefined}
+            deskOpen={live && usesLineup(play.matchFormat) && play.matchFormat === session.play.matchFormat}
           />
           {err("play") && <span className={styles.error}>{err("play")}</span>}
 

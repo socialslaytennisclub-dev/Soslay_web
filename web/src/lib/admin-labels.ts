@@ -99,15 +99,11 @@ export const SESSION_STATUS_LABEL: Record<SessionDisplayStatus, string> = {
   cancelled: "Dibatalkan",
 };
 
-/**
- * Log aktivitas: aksi lama tersimpan sebagai kode ("venue.photo_upload") → label biasa. Aksi baru sudah
- * ditulis sebagai kalimat; kode lain yang belum dikenal dibuat terbaca ("foo.bar_baz" → "foo bar baz"; kalimat biasa tidak diubah).
- */
+/** Log aktivitas: aksi lama yang tersimpan sebagai kode ("venue.photo_upload") → label biasa. Aksi baru sudah berupa kalimat. */
 const AUDIT_ACTION_LABEL: Record<string, string> = {
   "venue.photo_upload": "mengupload foto venue",
   "reward.photo_upload": "mengupload foto reward",
   "session.cover_upload": "mengupload foto cover sesi",
 };
 
-export const auditActionLabel = (action: string) =>
-  AUDIT_ACTION_LABEL[action] ?? (/^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/i.test(action) ? action.replace(/[._-]/g, " ") : action);
+export const auditActionLabel = (action: string) => AUDIT_ACTION_LABEL[action] ?? action;

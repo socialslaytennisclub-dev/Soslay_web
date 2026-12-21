@@ -5,6 +5,7 @@
  */
 
 import type { PageHeroContent } from "@/components/sections/PageHero/PageHero";
+import type { OptionChipValue } from "@/components/ui/OptionChips/OptionChips";
 import type { VariantStock } from "@/lib/variant-stock";
 
 /** Urutan = urutan section di halaman Shop (Figma Website v2 347:2044). */
@@ -134,8 +135,8 @@ export type ProductOptionGroup = {
   /** Kunci yang disimpan di keranjang, mis. "type" | "color" | "size" | "grip". */
   key: string;
   label: string;
-  /** soldOut: stok varian habis untuk pilihan saat ini (lib/variant-stock) → chip "Habis", tidak bisa dipilih. */
-  values: { value: string; label: string; hex?: string; soldOut?: boolean }[];
+  /** soldOut diisi lib/variant-stock (stok varian habis untuk pilihan saat ini). */
+  values: OptionChipValue[];
 };
 
 export type ProductDetail = {
@@ -342,8 +343,6 @@ export const productPage = {
   addToBag: "Add to Bag",
   buyNow: "Buy Now",
   soldOut: "Sold out",
-  /** Varian yang dipilih ternyata sudah habis (stok berubah saat halaman terbuka). */
-  variantSoldOut: "This option is sold out — please choose another.",
   added: "Added to your bag.",
   /** "Select Size" → "Select Size first." */
   chooseFirst: (label: string) => `${label} first.`,

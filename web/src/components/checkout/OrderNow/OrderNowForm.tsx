@@ -5,8 +5,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { OptionChips } from "@/components/ui";
-import { productPage, type Product, type ProductOptionGroup } from "@/content/products";
-import { markSoldOut, selectOption, type VariantStock } from "@/lib/variant-stock";
+import type { Product, ProductOptionGroup } from "@/content/products";
+import type { VariantStock } from "@/lib/variant-stock";
+import { useVariantSelection } from "@/hooks/useVariantSelection";
 import { MIN_PASSWORD } from "@/lib/auth";
 import { cartCount, cartItemKey, type CartItem } from "@/lib/cart";
 import { rp, variantLabel } from "@/lib/checkout";
@@ -178,12 +179,11 @@ export function OrderNowForm({ ctx, products, initial, loginHref }: { ctx: Check
 
 /** Pilih varian + jumlah untuk satu produk (grup dengan satu pilihan langsung terpilih, seperti halaman produk). */
 function VariantPicker({ product, onAdd }: { product: PickerProduct; onAdd: (options: Record<string, string>, quantity: number) => void }) {
-  const [selection, setSelection] = useState<Record<string, string>>(() => Object.fromEntries(product.options.filter((g) => g.values.length === 1).map((g) => [g.key, g.values[0].value])));
+  const { options, selection, select, missing: missingChoices } = useVariantSelection(product.options, product.variants);
   const [missing, setMissing] = useState<Record<string, string>>({});
   const [qty, setQty] = useState(1);
-  const options = markSoldOut(product.options, product.variants, selection);
   const submit = () => {
-    const m = Object.fromEntries(options.filter((g) => !selection[g.key]).map((g) => [g.key, productPage.chooseFirst(g.label)]));
+    const m = missingChoices();
     setMissing(m);
     if (!Object.keys(m).length) onAdd(selection, qty);
   };
@@ -196,7 +196,7 @@ function VariantPicker({ product, onAdd }: { product: PickerProduct; onAdd: (opt
           options={g.values}
           value={selection[g.key]}
           onChange={(v) => {
-            setSelection((s) => selectOption(product.options, product.variants, s, g.key, v));
+            select(g.key, v);
             setMissing((m) => ({ ...m, [g.key]: "" }));
           }}
           error={missing[g.key] || undefined}

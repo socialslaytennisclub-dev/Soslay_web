@@ -8,7 +8,8 @@ import { productPage, sizeGuide, type ProductOptionGroup } from "@/content/produ
 import { useCart } from "@/hooks/useCart";
 import { writeCheckoutSelection } from "@/lib/cart";
 import { flyToCart } from "@/lib/fly-to-cart";
-import { markSoldOut, selectOption, variantFor, type VariantStock } from "@/lib/variant-stock";
+import { useVariantSelection } from "@/hooks/useVariantSelection";
+import type { VariantStock } from "@/lib/variant-stock";
 import { useDialog } from "@/hooks/useDialog";
 import styles from "./ProductPurchase.module.css";
 
@@ -29,34 +30,22 @@ export function ProductPurchase({ product, options: baseOptions, variants, soldO
   const router = useRouter();
   const cart = useCart();
   const sizeDialog = useDialog();
-  // Grup dengan satu pilihan (mis. Fit "Relaxed Fit") langsung terpilih.
-  const [selection, setSelection] = useState<Record<string, string>>(() =>
-    Object.fromEntries(baseOptions.filter((group) => group.values.length === 1).map((group) => [group.key, group.values[0].value])),
-  );
+  const variant = useVariantSelection(baseOptions, variants);
+  const { options, selection } = variant;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<string>();
-  const options = markSoldOut(baseOptions, variants, selection);
 
   const select = (key: string, value: string) => {
-    // Ganti Fit/Warna bisa membuat ukuran yang sudah dipilih jadi habis → kosongkan supaya dipilih ulang.
-    setSelection((current) => selectOption(baseOptions, variants, current, key, value));
+    variant.select(key, value);
     setErrors((current) => ({ ...current, [key]: "" }));
     setStatus(undefined);
   };
 
   /** true jika semua varian sudah dipilih; kalau belum, tampilkan pesan per grup. */
   const validate = () => {
-    const missing = Object.fromEntries(
-      options.filter((group) => !selection[group.key]).map((group) => [group.key, productPage.chooseFirst(group.label)]),
-    );
+    const missing = variant.missing();
     setErrors(missing);
-    if (Object.keys(missing).length) return false;
-    // Cadangan bila stok berubah di layar: varian habis tidak masuk keranjang (server juga menolak saat checkout).
-    if (variants && variantFor(variants, selection)?.stock === 0) {
-      setStatus(productPage.variantSoldOut);
-      return false;
-    }
-    return true;
+    return Object.keys(missing).length === 0;
   };
 
   const addToBag = () => {

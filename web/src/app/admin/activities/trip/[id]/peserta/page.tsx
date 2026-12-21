@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SyncTripButton } from "@/components/admin/finance/LinkTx";
+import { schedule } from "@/components/admin/activities/ActivityCells";
 import { TripPayments } from "@/components/admin/activities/TripPayments";
 import styles from "@/components/admin/activities/TripPayments.module.css";
 import { TripTabs } from "@/components/admin/activities/TripTabs";
@@ -10,9 +11,7 @@ import { AdminIcon } from "@/components/admin/ui/AdminIcon";
 import { AdminButton, Badge } from "@/components/admin/ui/AdminUI";
 import { formatRupiahPlain } from "@/lib/admin-labels";
 import { cx } from "@/lib/cx";
-import { fmtTime } from "@/lib/checkout";
-import { wibParts } from "@/lib/format";
-import { dayLabel, settlementDue, shortDate, todayWib, tripRange } from "@/lib/trips";
+import { settlementDue, shortDate, todayWib, tripRange } from "@/lib/trips";
 import { getDataset } from "@/server/admin/dataset";
 import { getFinanceAccess, getPaymentAccounts } from "@/server/admin/finance-repo";
 import { getTrip, singlesRevenue, tripDisplayStatus, tripSummary } from "@/server/admin/trips-repo";
@@ -117,8 +116,8 @@ export default async function TripPaymentsPage({ params }: PageProps<"/admin/act
           </header>
           <div className={styles.singleGrid}>
             {trip.activities.map((a) => {
-              // "Min, 27 Des · 07.00" — titik singkatan dibuang dari tanggal saja, jam tetap "07.00".
-              const when = `${dayLabel(wibParts(a.startsAt).date)} · ${fmtTime(a.startsAt)}`;
+              const w = schedule(a);
+              const when = `${w.date} · ${w.time}`;
               const quota = a.singleQuota ?? Math.max(a.capacity - a.bundled, 0);
               return (
                 <Link key={a.id} href={`/admin/activities/${a.id}`} className={styles.singleCard}>

@@ -3,20 +3,6 @@ import type { ProductOptionGroup } from "@/content/products";
 /** Stok satu varian produk di database (product_variants), mis. {"fit":"Oversize","size":"L"} → 0. */
 export type VariantStock = { options: Record<string, string>; stock: number };
 
-
-/**
- * Varian yang dipakai checkout untuk pilihan lengkap ini — sama dengan RPC place_shop_order_for: opsi varian
- * termuat di pilihan, ambil yang paling spesifik. undefined = tidak ada varian yang cocok.
- */
-export function variantFor(variants: VariantStock[], selection: Record<string, string>): VariantStock | undefined {
-  let best: VariantStock | undefined;
-  for (const v of variants) {
-    const size = Object.keys(v.options).length;
-    if (Object.entries(v.options).every(([k, value]) => selection[k] === value) && (!best || size > Object.keys(best.options).length)) best = v;
-  }
-  return best;
-}
-
 /**
  * Grup pilihan dengan nilai yang habis ditandai `soldOut`: nilai grup yang diatur per varian, tanpa varian berstok
  * yang cocok dengan pilihan di grup SEBELUMNYA (urutan tampil: Fit → Warna → Ukuran). Mis. ukuran L habis untuk Fit

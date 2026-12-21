@@ -44,7 +44,7 @@ const FORMATS: { value: MatchFormat; label: string; ready: boolean; hint?: strin
 const digits = (v: string) => v.replace(/\D/g, "").slice(0, 2);
 
 /** Kartu line-up & skor = Activity Desk sesi di admin (tujuan tombol "Buka Activity Desk" saat Live). */
-export const LINEUP_ANCHOR = "line-up";
+const LINEUP_ANCHOR = "line-up";
 
 /** Admin / Edit sesi — Format & skor (Figma ADM-10). */
 export function FormatCard({
@@ -53,13 +53,13 @@ export function FormatCard({
   locked,
   bonusLocked = false,
   legacyBonus = false,
-  deskHref,
+  deskOpen = false,
 }: {
   value: PlayForm;
   onChange: (next: PlayForm) => void;
   locked: boolean;
   /** Sesi sedang berlangsung → tombol Activity Desk aktif & membuka desk sesi ini (kartu line-up & skor). */
-  deskHref?: string;
+  deskOpen?: boolean;
   /** Activity sudah selesai → bonus juara sudah dibagikan, tidak bisa diubah. */
   bonusLocked?: boolean;
   /** Activity lama dengan aturan lama 100 / 75 / 50. */
@@ -170,21 +170,16 @@ export function FormatCard({
           </p>
 
           <span className={styles.deskRow}>
-            {deskHref ? (
-              <>
-                <AdminButton size="sm" icon="monitor" href={deskHref}>
-                  Buka Activity Desk
-                </AdminButton>
-                <span className={editor.muted}>Sesi sedang berlangsung — input skor per court</span>
-              </>
+            {deskOpen ? (
+              <AdminButton size="sm" icon="monitor" href={`#${LINEUP_ANCHOR}`}>
+                Buka Activity Desk
+              </AdminButton>
             ) : (
-              <>
-                <AdminButton size="sm" icon="monitor" disabled title="Activity Desk — tersedia saat sesi berlangsung">
-                  Buka Activity Desk
-                </AdminButton>
-                <span className={editor.muted}>Tersedia saat sesi berstatus Live</span>
-              </>
+              <AdminButton size="sm" icon="monitor" disabled title="Activity Desk — tersedia saat sesi berlangsung">
+                Buka Activity Desk
+              </AdminButton>
             )}
+            <span className={editor.muted}>{deskOpen ? "Sesi sedang berlangsung — input skor per court" : "Tersedia saat sesi berstatus Live"}</span>
           </span>
         </>
       )}
