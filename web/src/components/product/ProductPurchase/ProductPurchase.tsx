@@ -31,7 +31,7 @@ export function ProductPurchase({ product, options: baseOptions, variants, soldO
   const sizeDialog = useDialog();
   // Grup dengan satu pilihan (mis. Fit "Relaxed Fit") langsung terpilih.
   const [selection, setSelection] = useState<Record<string, string>>(() =>
-    Object.fromEntries(options.filter((group) => group.values.length === 1).map((group) => [group.key, group.values[0].value])),
+    Object.fromEntries(baseOptions.filter((group) => group.values.length === 1).map((group) => [group.key, group.values[0].value])),
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<string>();

@@ -8,8 +8,8 @@ import { localPhone } from "@/lib/wa-invite";
 import { rememberAfterConfirm, signupRedirect } from "@/server/auth/redirect";
 import { allowAttempt, clientIp, retryAfterMinutes } from "@/server/rate-limit";
 import { placeOrder } from "./actions";
-import { lineProblem } from "./line-options";
-import { afterOrderPlaced, placeOrderWith, rpcItems, rpcShip } from "./place-order";
+import { missingChoice } from "./line-options";
+import { afterOrderPlaced, orderErrorText, placeOrderWith, rpcItems, rpcShip } from "./place-order";
 import type { CheckoutLine, ShipInput, ShopResult } from "./types";
 
 /**
@@ -54,8 +54,8 @@ function guestProblem(account: OrderNowAccount, lines: CheckoutLine[]): OrderNow
 
 export async function orderNow(account: OrderNowAccount | null, lines: CheckoutLine[], ship: ShipInput): Promise<OrderNowResult> {
   if (!lines.length) return { ok: false, error: "Pilih produk dulu." };
-  const lineIssue = await lineProblem(lines);
-  if (lineIssue) return { ok: false, error: lineIssue };
+  const missing = await missingChoice(lines);
+  if (missing) return { ok: false, error: missing };
   // Form tanpa data akun = sudah login → checkout biasa (place_shop_order menolak bila sesinya habis).
   if (!account) return toResult(await placeOrder(lines, ship));
   const problem = guestProblem(account, lines);
@@ -84,7 +84,7 @@ export async function orderNow(account: OrderNowAccount | null, lines: CheckoutL
     console.error(`[ordernow] check_shop_order: ${checkError.message}`);
     return { ok: false, error: "Pesanan belum bisa dicek. Coba lagi sebentar." };
   }
-  if (blocker) return { ok: false, error: blocker as string };
+  if (blocker) return { ok: false, error: orderErrorText(blocker as string) };
 
   // Rem ketat hanya untuk langkah yang memanggil Supabase Auth (signUp / signIn dengan password).
   const ipKey = `ordernow:ip:${ip}`;

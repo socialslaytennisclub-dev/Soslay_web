@@ -689,7 +689,7 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
             locked={session.matches.some((m) => m.scoreA !== null)}
             bonusLocked={isSessionEnded({ status: session.status, endedAt: session.play.endedAt })}
             legacyBonus={session.play.podiumBonus === null}
-            deskHref={live && usesLineup(play.matchFormat) ? `#${LINEUP_ANCHOR}` : undefined}
+            deskHref={live && usesLineup(play.matchFormat) && play.matchFormat === session.play.matchFormat ? `#${LINEUP_ANCHOR}` : undefined}
           />
           {err("play") && <span className={styles.error}>{err("play")}</span>}
 

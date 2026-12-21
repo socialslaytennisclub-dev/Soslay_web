@@ -19,6 +19,13 @@ export const rpcShip = (ship: ShipInput) => ({
   session_id: ship.method === "pickup" ? ship.sessionId : null,
 });
 
+/**
+ * Pesan galat RPC pesanan untuk pembeli. Stok varian habis / kurang (mis. ukuran jadi 0 saat pembeli masih di
+ * halaman atau checkout) ditolak RPC dengan "Stok <produk> tinggal N." → tambah arahan apa yang harus dilakukan.
+ */
+export const orderErrorText = (message: string) =>
+  /^Stok .+ tinggal \d+\.$/.test(message) ? `${message} Kurangi jumlahnya atau hapus dari keranjang, lalu pilih ukuran/varian lain.` : message;
+
 /** Setelah pesanan dibuat: segarkan halaman order & kirim email admin setelah respons (tidak memperlambat checkout). */
 export function afterOrderPlaced(code: string) {
   revalidatePath("/akun/order");
@@ -31,7 +38,7 @@ export function afterOrderPlaced(code: string) {
  */
 export async function placeOrderWith(client: SupabaseClient, lines: CheckoutLine[], ship: ShipInput): Promise<ShopResult<{ code: string }>> {
   const { data, error } = await client.rpc("place_shop_order", { p_items: rpcItems(lines), p_ship: rpcShip(ship) });
-  if (error) return { ok: false, error: error.code === "42501" ? "Sesi kamu berakhir — masuk lagi untuk checkout." : error.message };
+  if (error) return { ok: false, error: error.code === "42501" ? "Sesi kamu berakhir — masuk lagi untuk checkout." : orderErrorText(error.message) };
   afterOrderPlaced(data as string);
   return { ok: true, data: { code: data as string } };
 }

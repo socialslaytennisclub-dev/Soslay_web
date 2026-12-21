@@ -101,7 +101,7 @@ export const SESSION_STATUS_LABEL: Record<SessionDisplayStatus, string> = {
 
 /**
  * Log aktivitas: aksi lama tersimpan sebagai kode ("venue.photo_upload") → label biasa. Aksi baru sudah
- * ditulis sebagai kalimat; kode lain yang belum dikenal dibuat terbaca ("foo.bar_baz" → "foo bar baz").
+ * ditulis sebagai kalimat; kode lain yang belum dikenal dibuat terbaca ("foo.bar_baz" → "foo bar baz"; kalimat biasa tidak diubah).
  */
 const AUDIT_ACTION_LABEL: Record<string, string> = {
   "venue.photo_upload": "mengupload foto venue",
@@ -110,4 +110,4 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
 };
 
 export const auditActionLabel = (action: string) =>
-  AUDIT_ACTION_LABEL[action] ?? (/^[a-z_]+(\.[a-z_]+)+$/.test(action) ? action.replace(/[._]/g, " ") : action);
+  AUDIT_ACTION_LABEL[action] ?? (/^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/i.test(action) ? action.replace(/[._-]/g, " ") : action);
