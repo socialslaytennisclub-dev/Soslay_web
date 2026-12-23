@@ -4,6 +4,7 @@ import { activityTypes } from "@/content/activity";
 import { SESSION_DESCRIPTION_MAX } from "@/lib/session-limits";
 import { matchVenue } from "@/lib/kuy-activity";
 import { wibAt } from "@/lib/format";
+import { fromWibLocal, visibleUntilFor } from "@/lib/visible-until";
 import { PUBLIC_SITE_URL } from "@/lib/wa-invite";
 import { importActivityRows, type ImportActivityInput } from "@/server/admin/actions/import-activity";
 import { discardSessionCover, kuyCoverUrlError, setSessionCoverFromKuy, uploadKuyCover } from "@/server/admin/kuy-cover";
@@ -14,7 +15,7 @@ import { localPhone, samePhone } from "@/lib/wa-invite";
 import { toKuyRows, type KuyRowInput } from "@/server/admin/kuy-import";
 import { getSession, venueOptions } from "@/server/admin/sessions-repo";
 import { saveSession, type SessionInput } from "@/server/admin/actions/sessions";
-import { ACTIVITY_REF, adminLink, describeChanges, findActivities, resolveActivityId, sessionInputFrom, shiftVisibleUntil } from "@/server/mcp/activities";
+import { ACTIVITY_REF, adminLink, describeChanges, findActivities, resolveActivityId, sessionInputFrom } from "@/server/mcp/activities";
 import { FINANCE_TOOLS } from "@/server/mcp/finance";
 import { LINEUP_TOOLS } from "@/server/mcp/lineup";
 import { OFFICE_TOOLS } from "@/server/mcp/office";
@@ -215,7 +216,6 @@ async function patched(base: SessionInput, a: UpdateArgs): Promise<SessionInput 
     kuyUrl: pick(a.kuy_url, base.kuyUrl),
     status: pick(a.status, base.status),
     visibility: pick(a.visibility, base.visibility),
-    visibleUntil: pick(a.visible_until, base.visibleUntil),
     homepage: pick(a.homepage, base.homepage),
     photos: { ...base.photos, albumUrl: pick(a.photo_album_url, base.photos.albumUrl), count: pick(a.photo_count, base.photos.count) },
     play: {
@@ -229,8 +229,8 @@ async function patched(base: SessionInput, a: UpdateArgs): Promise<SessionInput 
       podiumBonus: pick<[number, number, number] | null>(a.podium_bonus, base.play.podiumBonus),
     },
   };
-  // Tanggal / jam mulai diubah tanpa visible_until → ikut digeser (lihat shiftVisibleUntil).
-  if (a.visible_until === undefined) next.visibleUntil = shiftVisibleUntil(base, next);
+  // Tanggal / jam mulai diubah tanpa visible_until → ikut digeser, sama dengan form admin (pratinjau dry_run menampilkannya).
+  next.visibleUntil = visibleUntilFor(a.visible_until, fromWibLocal(base.visibleUntil), wibAt(base.date, base.start), wibAt(next.date, next.start), wibAt(next.date, next.end));
   return next;
 }
 

@@ -17,6 +17,7 @@ import { deleteSession, deleteSessionMistake, discardSessionUploads, saveSession
 import { hasTargetTotal, scoreTarget, usesLineup } from "@/lib/americano";
 import { effectivePodiumBonus, LEGACY_PODIUM_BONUS } from "@/lib/standings";
 import { KUDOS_TOP_DAYS } from "@/lib/kudos";
+import { visibleUntilFor } from "@/lib/visible-until";
 import type { MemberChoice, SessionDetail, SessionHost, SessionParticipant, TennisLevel } from "@/server/admin/types";
 import { FormCard, MultiChips, TextArea, Toggle } from "../ui/AdminForm";
 import { WebPayments } from "./WebPayments";
@@ -109,8 +110,8 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
   const [bookViaKuy, setBookViaKuy] = useState(session.bookViaKuy);
   const [status, setStatus] = useState<string>(session.displayStatus === "scheduled" ? "scheduled" : session.displayStatus === "completed" ? "published" : session.status);
   const [visibility, setVisibility] = useState(session.visibility);
-  const until = session.visibleUntil ?? session.startsAt;
-  const [visibleUntil, setVisibleUntil] = useState(`${toDate(until)}T${toTime(until)}`);
+  // Isian "Tampil di website sampai" yang diubah admin sendiri; null = belum diubah → ikut jadwal (lihat visibleUntil).
+  const [untilEdited, setUntilEdited] = useState<string | null>(null);
   const [homepage, setHomepage] = useState(session.showOnHomepage);
   const router = useRouter();
   const [crew, setCrew] = useState(session.crew);
@@ -145,6 +146,8 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
   const isDraft = status === "draft";
   const startsAt = fromWib(date, start);
   const endsAt = fromWib(date, end);
+  // Selama admin tidak mengubahnya, tanggal tampil ikut bergeser bersama jadwal (sama dengan update_activity); kosong tetap kosong.
+  const visibleUntil = visibleUntilFor(untilEdited, session.visibleUntil ? new Date(session.visibleUntil) : null, new Date(session.startsAt), startsAt, endsAt);
 
   const errors = useMemo(() => {
     const e: Record<string, string> = {};
@@ -226,6 +229,8 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
         stored: [session.coverPath, session.photos.coverPath],
         current: [cover, photoCover],
       });
+      // Isian admin sudah tersimpan → simpan berikutnya kembali ikut jadwal (nilai tersimpan dari server).
+      if (result.ok) setUntilEdited(null);
       toast.result(result);
     });
   };
@@ -999,7 +1004,7 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
             </fieldset>
             <label className={styles.field}>
               <span className={styles.label}>Tampil di website sampai</span>
-              <PickerInput type="datetime-local" className={styles.input} value={visibleUntil} onChange={(e) => setVisibleUntil(e.target.value)} />
+              <PickerInput type="datetime-local" className={styles.input} value={untilEdited ?? (visibleUntil || `${date}T${start}`)} onChange={(e) => setUntilEdited(e.target.value)} />
             </label>
             <Toggle label="Tampilkan di homepage" hint='Section "Lebih dari Sekadar Pertandingan"' checked={homepage} onChange={setHomepage} />
           </FormCard>
