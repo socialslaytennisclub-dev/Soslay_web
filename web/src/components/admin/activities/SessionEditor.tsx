@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { formatRupiahPlain, LEVEL_LABEL } from "@/lib/admin-labels";
 import { cx } from "@/lib/cx";
-import { TRIP_TYPE } from "@/lib/trips";
+import { TRIP_PLACEHOLDER, TRIP_TYPE } from "@/lib/trips";
 import { shrinkImage } from "@/lib/image-resize";
 import { SESSION_DESCRIPTION_MAX } from "@/lib/session-limits";
 import { isSessionEnded, participantRemoveLock, participantsLockReason } from "@/lib/session-lock";
@@ -50,6 +50,8 @@ type SessionEditorProps = {
   pointDefaults?: Record<string, number>;
   /** Pilihan "Tambah host (member)". */
   members: MemberChoice[];
+  /** Sesi sedang berlangsung (dihitung di server, lib/session-lock isSessionLive) → Activity Desk aktif. */
+  live?: boolean;
 };
 
 const WIB = 7 * 3600_000;
@@ -78,7 +80,7 @@ const longDate = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numer
 const timeFmt = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
 
 /** Admin / 05 Activity Editor (Figma 25:5098). Simpan → Supabase (server action), tampil di website. */
-export function SessionEditor({ session, types, venues, mode, initialNotice, pointDefaults, members }: SessionEditorProps) {
+export function SessionEditor({ session, types, venues, mode, initialNotice, pointDefaults, members, live = false }: SessionEditorProps) {
   const [title, setTitle] = useState(session.title);
   const [typeSlug, setTypeSlug] = useState(session.typeSlug);
   const [description, setDescription] = useState(session.description);
@@ -139,7 +141,7 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
   const [tried, setTried] = useState(false);
 
   const venueInfo = venues.find((v) => v.name === venue) ?? venues[0];
-  const coverSrc = cover ?? venueInfo.image;
+  const coverSrc = cover ?? venueInfo?.image ?? TRIP_PLACEHOLDER;
   const isDraft = status === "draft";
   const startsAt = fromWib(date, start);
   const endsAt = fromWib(date, end);
@@ -687,6 +689,7 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
             locked={session.matches.some((m) => m.scoreA !== null)}
             bonusLocked={isSessionEnded({ status: session.status, endedAt: session.play.endedAt })}
             legacyBonus={session.play.podiumBonus === null}
+            deskOpen={live && usesLineup(play.matchFormat) && play.matchFormat === session.play.matchFormat}
           />
           {err("play") && <span className={styles.error}>{err("play")}</span>}
 

@@ -11,6 +11,7 @@ import {
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { sortFits, TSHIRT_CATEGORY } from "@/lib/product-fit";
+import type { VariantStock } from "@/lib/variant-stock";
 
 /**
  * Katalog Shop untuk website. Dengan Supabase: produk berstatus "active" yang dikelola di
@@ -38,7 +39,7 @@ type Row = {
   /** Foto kartu Shop (mockup); null → foto galeri pertama. */
   card_image: string | null;
   product_images: { path: string; alt: string; position: string | null; sort_order: number }[];
-  product_variants: { options: Record<string, string>; stock: number }[];
+  product_variants: VariantStock[];
 };
 
 const OPTION_LABEL: Record<string, string> = { size: "Select Size", grip: "Select Grip", type: "Select Type", color: "Select Color", fit: "Select Fit" };
@@ -125,6 +126,7 @@ export const getShopCatalog = cache(async (): Promise<ShopCatalog> => {
       options: productOptions(p, contentDetail?.options),
       gallery: images.length ? images.map((i) => ({ src: i.path, alt: i.alt || p.name, position: i.position ?? undefined })) : (contentDetail?.gallery ?? []),
       sizeGuide: p.show_size_guide,
+      variants: p.product_variants,
     };
   }
   return { products, details };

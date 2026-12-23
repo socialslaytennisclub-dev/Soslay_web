@@ -43,6 +43,9 @@ const FORMATS: { value: MatchFormat; label: string; ready: boolean; hint?: strin
 
 const digits = (v: string) => v.replace(/\D/g, "").slice(0, 2);
 
+/** Kartu line-up & skor = Activity Desk sesi di admin (tujuan tombol "Buka Activity Desk" saat Live). */
+const LINEUP_ANCHOR = "line-up";
+
 /** Admin / Edit sesi — Format & skor (Figma ADM-10). */
 export function FormatCard({
   value,
@@ -50,10 +53,13 @@ export function FormatCard({
   locked,
   bonusLocked = false,
   legacyBonus = false,
+  deskOpen = false,
 }: {
   value: PlayForm;
   onChange: (next: PlayForm) => void;
   locked: boolean;
+  /** Sesi sedang berlangsung → tombol Activity Desk aktif & membuka desk sesi ini (kartu line-up & skor). */
+  deskOpen?: boolean;
   /** Activity sudah selesai → bonus juara sudah dibagikan, tidak bisa diubah. */
   bonusLocked?: boolean;
   /** Activity lama dengan aturan lama 100 / 75 / 50. */
@@ -164,10 +170,16 @@ export function FormatCard({
           </p>
 
           <span className={styles.deskRow}>
-            <AdminButton size="sm" icon="monitor" disabled title="Activity Desk — segera hadir">
-              Buka Activity Desk
-            </AdminButton>
-            <span className={editor.muted}>Tersedia saat sesi berstatus Live</span>
+            {deskOpen ? (
+              <AdminButton size="sm" icon="monitor" href={`#${LINEUP_ANCHOR}`}>
+                Buka Activity Desk
+              </AdminButton>
+            ) : (
+              <AdminButton size="sm" icon="monitor" disabled title="Activity Desk — tersedia saat sesi berlangsung">
+                Buka Activity Desk
+              </AdminButton>
+            )}
+            <span className={editor.muted}>{deskOpen ? "Sesi sedang berlangsung — input skor per court" : "Tersedia saat sesi berstatus Live"}</span>
           </span>
         </>
       )}
@@ -365,6 +377,7 @@ export function LineupCard({
 
   return (
     <FormCard
+      id={LINEUP_ANCHOR}
       title="Match list & line-up"
       subtitle="Atur siapa lawan siapa di tiap ronde. Tetap bisa diubah saat Live untuk court yang belum ada skornya."
       action={

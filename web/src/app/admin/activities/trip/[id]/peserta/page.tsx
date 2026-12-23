@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SyncTripButton } from "@/components/admin/finance/LinkTx";
+import { schedule } from "@/components/admin/activities/ActivityCells";
 import { TripPayments } from "@/components/admin/activities/TripPayments";
 import styles from "@/components/admin/activities/TripPayments.module.css";
 import { TripTabs } from "@/components/admin/activities/TripTabs";
@@ -115,7 +116,8 @@ export default async function TripPaymentsPage({ params }: PageProps<"/admin/act
           </header>
           <div className={styles.singleGrid}>
             {trip.activities.map((a) => {
-              const when = new Intl.DateTimeFormat("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).format(new Date(a.startsAt)).replace(/\./g, "");
+              const w = schedule(a);
+              const when = `${w.date} · ${w.time}`;
               const quota = a.singleQuota ?? Math.max(a.capacity - a.bundled, 0);
               return (
                 <Link key={a.id} href={`/admin/activities/${a.id}`} className={styles.singleCard}>

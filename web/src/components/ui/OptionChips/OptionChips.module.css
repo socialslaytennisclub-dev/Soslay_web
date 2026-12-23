@@ -111,3 +111,32 @@
 .group[aria-invalid="true"] .swatch {
   border-color: var(--color-pink-500);
 }
+
+/* ── Stok habis: tidak bisa dipilih, teks dicoret + label "Habis" ── */
+.soldOut {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.chip.soldOut {
+  gap: var(--space-4);
+  border-style: dashed;
+  text-decoration: line-through;
+}
+
+.chip.soldOut:hover {
+  border-color: var(--color-neutral-400);
+}
+
+.swatch.soldOut:hover {
+  transform: none;
+}
+
+/* inline-block: garis coret chip tidak ikut ke label "Habis" */
+.soldOutTag {
+  display: inline-block;
+  font-family: var(--font-body);
+  font-weight: var(--weight-medium);
+  font-size: 12px;
+  text-decoration: none;
+}

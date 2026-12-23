@@ -5,6 +5,8 @@
  */
 
 import type { PageHeroContent } from "@/components/sections/PageHero/PageHero";
+import type { OptionChipValue } from "@/components/ui/OptionChips/OptionChips";
+import type { VariantStock } from "@/lib/variant-stock";
 
 /** Urutan = urutan section di halaman Shop (Figma Website v2 347:2044). */
 export const productCategories = [
@@ -133,7 +135,8 @@ export type ProductOptionGroup = {
   /** Kunci yang disimpan di keranjang, mis. "type" | "color" | "size" | "grip". */
   key: string;
   label: string;
-  values: { value: string; label: string; hex?: string }[];
+  /** soldOut diisi lib/variant-stock (stok varian habis untuk pilihan saat ini). */
+  values: OptionChipValue[];
 };
 
 export type ProductDetail = {
@@ -147,6 +150,8 @@ export type ProductDetail = {
   gallery: { src: string; alt: string; position?: string }[];
   /** Tampilkan link "Panduan Ukuran". */
   sizeGuide?: boolean;
+  /** Stok per varian dari database (kosong untuk konten statis) → ukuran / varian habis tidak bisa dipilih. */
+  variants?: VariantStock[];
 };
 
 const apparelOptions: ProductOptionGroup[] = [

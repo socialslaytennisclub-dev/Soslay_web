@@ -98,3 +98,12 @@ export const SESSION_STATUS_LABEL: Record<SessionDisplayStatus, string> = {
   completed: "Selesai",
   cancelled: "Dibatalkan",
 };
+
+/** Log aktivitas: aksi lama yang tersimpan sebagai kode ("venue.photo_upload") → label biasa. Aksi baru sudah berupa kalimat. */
+const AUDIT_ACTION_LABEL: Record<string, string> = {
+  "venue.photo_upload": "mengupload foto venue",
+  "reward.photo_upload": "mengupload foto reward",
+  "session.cover_upload": "mengupload foto cover sesi",
+};
+
+export const auditActionLabel = (action: string) => AUDIT_ACTION_LABEL[action] ?? action;

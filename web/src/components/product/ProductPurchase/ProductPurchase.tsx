@@ -8,12 +8,16 @@ import { productPage, sizeGuide, type ProductOptionGroup } from "@/content/produ
 import { useCart } from "@/hooks/useCart";
 import { writeCheckoutSelection } from "@/lib/cart";
 import { flyToCart } from "@/lib/fly-to-cart";
+import { useVariantSelection } from "@/hooks/useVariantSelection";
+import type { VariantStock } from "@/lib/variant-stock";
 import { useDialog } from "@/hooks/useDialog";
 import styles from "./ProductPurchase.module.css";
 
 type ProductPurchaseProps = {
   product: { slug: string; name: string; price: number; image: string };
   options: ProductOptionGroup[];
+  /** Stok per varian (database) → ukuran / varian habis ditandai "Habis" dan tidak bisa dipilih. */
+  variants?: VariantStock[];
   soldOut: boolean;
   showSizeGuide?: boolean;
 };
@@ -22,28 +26,24 @@ type ProductPurchaseProps = {
  * Figma 375:2552 — pilih varian, "Add to Bag" & "Buy Now".
  * Validasi: semua grup varian wajib dipilih. Keranjang disimpan via useCart (localStorage).
  */
-export function ProductPurchase({ product, options, soldOut, showSizeGuide }: ProductPurchaseProps) {
+export function ProductPurchase({ product, options: baseOptions, variants, soldOut, showSizeGuide }: ProductPurchaseProps) {
   const router = useRouter();
   const cart = useCart();
   const sizeDialog = useDialog();
-  // Grup dengan satu pilihan (mis. Fit "Relaxed Fit") langsung terpilih.
-  const [selection, setSelection] = useState<Record<string, string>>(() =>
-    Object.fromEntries(options.filter((group) => group.values.length === 1).map((group) => [group.key, group.values[0].value])),
-  );
+  const variant = useVariantSelection(baseOptions, variants);
+  const { options, selection } = variant;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<string>();
 
   const select = (key: string, value: string) => {
-    setSelection((current) => ({ ...current, [key]: value }));
+    variant.select(key, value);
     setErrors((current) => ({ ...current, [key]: "" }));
     setStatus(undefined);
   };
 
   /** true jika semua varian sudah dipilih; kalau belum, tampilkan pesan per grup. */
   const validate = () => {
-    const missing = Object.fromEntries(
-      options.filter((group) => !selection[group.key]).map((group) => [group.key, productPage.chooseFirst(group.label)]),
-    );
+    const missing = variant.missing();
     setErrors(missing);
     return Object.keys(missing).length === 0;
   };

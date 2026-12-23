@@ -48,6 +48,7 @@ export function ProductDetailSection({ product, detail }: ProductDetailSectionPr
             <ProductPurchase
               product={{ slug: product.slug, name: product.name, price: product.price, image: product.image }}
               options={detail.options}
+              variants={detail.variants}
               soldOut={soldOut}
               showSizeGuide={detail.sizeGuide}
             />

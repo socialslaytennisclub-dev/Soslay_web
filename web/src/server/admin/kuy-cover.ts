@@ -55,7 +55,7 @@ export async function uploadKuyCover(raw: string): Promise<{ ok: true; url: stri
   const file = new File([bytes], `kuyy-cover.${IMAGE_TYPES[type]}`, { type });
   const result = await uploadPublicImage({ bucket: SESSION_COVER_BUCKET, file, folder: monthKey(new Date()), maxBytes: SESSION_COVER_MAX_BYTES });
   if (!result.ok) return result;
-  await audit(auth.userId, "session.cover_upload", "session_cover", result.path);
+  await audit(auth.userId, "mengupload foto cover sesi dari Kuyy", "session_cover", result.path);
   return { ok: true, url: result.url };
 }
 

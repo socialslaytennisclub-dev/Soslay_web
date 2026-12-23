@@ -77,7 +77,7 @@ export async function uploadRewardPhoto(formData: FormData): Promise<{ ok: true;
   if ("error" in auth) return { ok: false, error: auth.error };
   const result = await uploadPublicImage({ bucket: REWARD_BUCKET, file: formData.get("file"), folder: monthKey(new Date()), maxBytes: 5 * 1024 * 1024 });
   if (!result.ok) return result;
-  await audit(auth.userId, "reward.photo_upload", "reward_photo", result.path);
+  await audit(auth.userId, "mengupload foto reward", "reward_photo", result.path);
   return { ok: true, url: result.url };
 }
 
