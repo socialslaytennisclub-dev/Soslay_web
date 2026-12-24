@@ -147,7 +147,12 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
   const startsAt = fromWib(date, start);
   const endsAt = fromWib(date, end);
   // Selama admin tidak mengubahnya, tanggal tampil ikut bergeser bersama jadwal (sama dengan update_activity); kosong tetap kosong.
-  const visibleUntil = visibleUntilFor(untilEdited, session.visibleUntil ? new Date(session.visibleUntil) : null, new Date(session.startsAt), startsAt, endsAt);
+  const visibleUntil = visibleUntilFor(
+    untilEdited,
+    session.visibleUntil ? new Date(session.visibleUntil) : null,
+    { start: new Date(session.startsAt), end: new Date(session.endsAt) },
+    { start: startsAt, end: endsAt },
+  );
 
   const errors = useMemo(() => {
     const e: Record<string, string> = {};
@@ -1004,7 +1009,7 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
             </fieldset>
             <label className={styles.field}>
               <span className={styles.label}>Tampil di website sampai</span>
-              <PickerInput type="datetime-local" className={styles.input} value={untilEdited ?? (visibleUntil || `${date}T${start}`)} onChange={(e) => setUntilEdited(e.target.value)} />
+              <PickerInput type="datetime-local" className={styles.input} value={untilEdited ?? (visibleUntil || (date && start ? `${date}T${start}` : ""))} onChange={(e) => setUntilEdited(e.target.value)} />
             </label>
             <Toggle label="Tampilkan di homepage" hint='Section "Lebih dari Sekadar Pertandingan"' checked={homepage} onChange={setHomepage} />
           </FormCard>

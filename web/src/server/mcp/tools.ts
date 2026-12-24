@@ -230,7 +230,8 @@ async function patched(base: SessionInput, a: UpdateArgs): Promise<SessionInput 
     },
   };
   // Tanggal / jam mulai diubah tanpa visible_until → ikut digeser, sama dengan form admin (pratinjau dry_run menampilkannya).
-  next.visibleUntil = visibleUntilFor(a.visible_until, fromWibLocal(base.visibleUntil), wibAt(base.date, base.start), wibAt(next.date, next.start), wibAt(next.date, next.end));
+  const schedule = (i: SessionInput) => ({ start: wibAt(i.date, i.start), end: wibAt(i.date, i.end) });
+  next.visibleUntil = visibleUntilFor(a.visible_until, fromWibLocal(base.visibleUntil), schedule(base), schedule(next));
   return next;
 }
 
