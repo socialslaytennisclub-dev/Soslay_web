@@ -1,5 +1,6 @@
 import "server-only";
-import { wibAt, wibParts } from "@/lib/format";
+import { wibParts } from "@/lib/format";
+import { wibLocal } from "@/lib/visible-until";
 import { PUBLIC_SITE_URL } from "@/lib/wa-invite";
 import type { SessionInput } from "@/server/admin/actions/sessions";
 import { getDataset, type DataSession } from "@/server/admin/dataset";
@@ -74,13 +75,6 @@ export async function findActivities(f: ActivityFilter) {
   };
 }
 
-/** "2026-12-20T09:00" (WIB) — format input "Tampil di website sampai" di form edit; null → "" (sampai sesi mulai). */
-const wibLocal = (iso: string | null) => {
-  if (!iso) return "";
-  const p = wibParts(iso);
-  return `${p.date}T${p.time}`;
-};
-
 /** Isian form edit admin untuk activity ini, persis seperti SessionEditor saat dibuka tanpa diubah. */
 export function sessionInputFrom(s: SessionDetail): SessionInput {
   const start = wibParts(s.startsAt);
@@ -123,20 +117,6 @@ export function sessionInputFrom(s: SessionDetail): SessionInput {
       podiumBonus: s.play.podiumBonus,
     },
   };
-}
-
-/**
- * Jadwal diubah tanpa visible_until → "Tampil di website sampai" ikut bergeser sebesar selisih jam mulai
- * (nilainya absolut; tanpa ini activity yang diundur hilang dari website sebelum tanggal barunya).
- * Kosong tetap kosong (= sampai sesi mulai, ikut jadwal sendiri).
- */
-export function shiftVisibleUntil(before: SessionInput, after: SessionInput): string {
-  if (!before.visibleUntil) return "";
-  const delta = wibAt(after.date, after.start).getTime() - wibAt(before.date, before.start).getTime();
-  if (!delta) return before.visibleUntil;
-  const [date, time] = before.visibleUntil.split("T");
-  const p = wibParts(new Date(wibAt(date, time).getTime() + delta));
-  return `${p.date}T${p.time}`;
 }
 
 const LABEL: Record<string, string> = {

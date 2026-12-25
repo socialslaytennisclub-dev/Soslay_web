@@ -7,6 +7,7 @@ import { SESSION_DESCRIPTION_MAX } from "@/lib/session-limits";
 import { wibAt } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { normalizeBookingUrl, slugify } from "@/lib/text";
+import { fromWibLocal } from "@/lib/visible-until";
 import { discardUploads, isOwnUpload, uploadPublicImage } from "../../storage";
 import { SESSION_COVER_BUCKET as COVER_BUCKET, SESSION_COVER_MAX_BYTES as COVER_MAX_BYTES } from "../kuy-cover";
 import { monthKey } from "../time";
@@ -196,7 +197,7 @@ export async function saveSession(input: SessionInput, stay = false): Promise<Ac
     status: scheduled ? "published" : input.status,
     visibility: input.visibility,
     publish_at: publishAt && publishAt.getTime() > Date.now() ? publishAt.toISOString() : null,
-    visible_until: input.visibleUntil ? new Date(`${input.visibleUntil}:00+07:00`).toISOString() : null,
+    visible_until: fromWibLocal(input.visibleUntil)?.toISOString() ?? null,
     show_on_homepage: input.homepage,
     cover_path: input.coverPath,
     kuy_booking_url: bookingUrl || null,
