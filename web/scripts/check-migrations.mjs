@@ -904,6 +904,40 @@ console.log(`✓ uji perilaku: member_code ${code}, poin & tier otomatis, protek
   console.assert(synced.payment_status === "paid" && synced.amount === 95000, `booking ikut lunas & nominal ${JSON.stringify(synced)}`);
   await db.query(`delete from session_participants where id = $1`, [pmRow]);
   console.assert((await net("kuyy_import")) === 0, "hapus Pay Sync → koreksi");
+  // Impor Kuyy lama tanpa username (28 Des): kolom yang ditulis updateParticipantPayment saat admin melengkapinya.
+  {
+    const rows = async (id) => (await db.query(`select t.amount::int, a.system_key, t.date::text = (s.starts_at at time zone 'Asia/Jakarta')::date::text same_day, t.activity_session_id = $2 linked
+      from finance_transactions t join finance_accounts a on a.id = t.account_id join sessions s on s.id = $2 where t.source_ref = 'sp:' || $1::text order by t.created_at`, [id, sid])).rows;
+    const legacy = async (reg, name, member = null) => (await one(`insert into session_participants (session_id, full_name, kuy_reg_no, amount, member_id) values ($1, $2, $3, 0, $4) returning id`, [sid, name, reg, member])).id;
+    const complete = (id, amount, paidAt = null) => db.query(`update session_participants set kuy_username = 'pembeli', amount = $2, payment_status = 'paid', payment_channel = 'kuy', amount_edited_at = now(), paid_at = coalesce($3, paid_at) where id = $1`, [id, amount, paidAt]);
+    const total = async () => Number((await one(`select count(*) n from finance_transactions`)).n);
+    const lm = (await one(`insert into auth.users default values returning id`)).id;
+    await db.query(`insert into profiles (id, full_name, email) values ($1, 'Lama Member', 'lama@fin.test')`, [lm]);
+    const [payer, friend, wrong] = [await legacy("L1", "Lama Member", lm), await legacy("L2", "Teman Rp0"), await legacy("L3", "Salah Impor")];
+    const points = () => one(`select (select points_balance from member_stats where member_id = $1) p, status::text, checked_in_at from bookings where session_id = $2 and member_id = $1`, [lm, sid]);
+    const pointsBefore = JSON.stringify(await points());
+    const start = await total();
+    await db.query(`delete from session_participants where id = $1`, [wrong]);
+    console.assert((await total()) === start, "AC4 hapus peserta tanpa pemasukan mengubah Keuangan");
+    await complete(payer, 210000, "2026-12-20T12:00:00+07:00");
+    const first = await rows(payer);
+    console.assert(first.length === 1 && first[0].amount === 210000 && first[0].system_key === "kuyy" && first[0].same_day && first[0].linked, `AC7/13 satu pemasukan ke Saldo Kuyy di tanggal activity ${JSON.stringify(first)}`);
+    console.assert((await one(`select paid_at is not null ok from session_participants where id = $1`, [payer])).ok, "AC13 tanggal bayar tersimpan");
+    await complete(payer, 210000, "2026-12-20T12:00:00+07:00");
+    console.assert((await rows(payer)).length === 1, "AC7 simpan ulang nilai sama menambah catatan");
+    await complete(friend, 0);
+    console.assert((await rows(friend)).length === 0, "AC7 Rp0 tanpa pemasukan");
+    console.assert(JSON.stringify(await points()) === pointsBefore, `poin / kehadiran member berubah saat pembayaran diisi: ${pointsBefore} → ${JSON.stringify(await points())}`);
+    const lmBooking = await one(`select amount, payment_status::text pay from bookings where session_id = $1 and member_id = $2`, [sid, lm]);
+    console.assert(lmBooking.amount === 210000 && lmBooking.pay === "paid", `booking member ikut nominalnya ${JSON.stringify(lmBooking)}`);
+    await db.query(`delete from session_participants where id = any($1)`, [[payer, friend]]);
+    const after = await rows(payer);
+    console.assert(after.length === 2 && after[1].amount === -210000 && after[0].amount === 210000, `AC3 hapus peserta lunas = satu koreksi minus, transaksi asli tetap ${JSON.stringify(after)}`);
+    // AC8: booking website & salinannya tidak ikut berubah saat baris Kuyy lain dilengkapi.
+    const web = await one(`select count(*)::int n from finance_transactions t join session_participants p on t.source_ref = 'sp:' || p.id where p.kuy_reg_no in ('B1', 'B9')`);
+    console.assert(web.n === 0, "AC8 salinan booking website tercatat sebagai uang Kuyy");
+    console.log("✓ impor Kuyy lama: dilengkapi = satu pemasukan, simpan ulang & Rp0 aman, hapus = koreksi, poin tetap");
+  }
   const code = (await one(`select code from finance_transactions where source = 'kuyy_import' order by created_at limit 1`)).code;
   console.assert(/^TRX-\d{4}-\d{4}$/.test(code), `kode transaksi ${code}`);
 

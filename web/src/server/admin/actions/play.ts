@@ -2,6 +2,9 @@
 
 import { formatRupiahPlain, PAYMENT_CHANNEL_LABEL, PAYMENT_LABEL } from "@/lib/admin-labels";
 import { isEmail } from "@/lib/auth";
+import { todayWib } from "@/lib/finance/format";
+import { wibAt } from "@/lib/format";
+import { importWarnings, isKuyImport, kuyPaymentPatch, type ImportPerson } from "@/lib/kuy-participant";
 import { isSessionEnded, isSessionFinished, participantRemoveLock, participantsLockReason } from "@/lib/session-lock";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
@@ -194,20 +197,29 @@ async function previewRows(sessionId: string | null, fileName: string, fileSize:
   if (!parsedRows.length) return { ok: false, error: "Tidak ada peserta di file ini." };
 
   const members = await matchMembers(parsedRows);
-  let existing: Participants = { regNos: new Set(), memberRegNo: new Map() };
+  let existing: Participants = { regNos: new Set(), memberRegNo: new Map(), usernames: new Map(), people: [] };
   let ghosts = new Map<string, GhostRow>();
   let ghostCounts = new Map<string, number>();
   const supabase = session.mode === "live" ? await createSupabaseServerClient() : null;
   if (supabase && sessionId) {
-    const read = await existingParticipants(supabase, sessionId);
-    if (!read) return { ok: false, error: "Gagal membaca peserta yang sudah tercatat — coba lagi." };
-    existing = read;
+    const [read, web] = await Promise.all([existingParticipants(supabase, sessionId), websiteBookers(supabase, sessionId)]);
+    if (!read || !web) return { ok: false, error: "Gagal membaca peserta yang sudah tercatat — coba lagi." };
+    existing = { ...read, people: [...read.people, ...web.filter((b) => !read.memberRegNo.has(b.memberId!))] };
   }
   const rows = skipRepeatMembers(parsedRows, members, existing);
   if (supabase) {
     ghosts = await findGhosts(supabase, rows.filter((r) => !members.get(r.regNo)));
     ghostCounts = await ghostActivityCounts(supabase, [...new Set([...ghosts.values()].map((g) => g.id))]);
   }
+  const warnings = importWarnings(
+    rows
+      .filter((r) => !r.skipReason)
+      .map((r) => {
+        const member = members.get(r.regNo);
+        return { regNo: r.regNo, username: r.username || (existing.usernames.get(r.regNo) ?? ""), names: [r.name, member?.name], memberId: member?.id, ghostId: ghosts.get(r.regNo)?.id, phone: r.phone, email: r.email };
+      }),
+    existing.people,
+  );
   return {
     ok: true,
     preview: {
@@ -232,6 +244,7 @@ async function previewRows(sessionId: string | null, fileName: string, fileSize:
         existing: existing.regNos.has(r.regNo) || alreadyInAs(existing, members.get(r.regNo)?.id, r.regNo),
         invite: inviteVia(r, members.get(r.regNo) ?? null),
         ghost: ghosts.has(r.regNo) ? { activities: ghostCounts.get(ghosts.get(r.regNo)!.id) ?? 0 } : null,
+        warnings: warnings.get(r.regNo) ?? [],
       })),
     },
   };
@@ -341,7 +354,8 @@ async function importRows(userId: string, sessionId: string, parsedRows: KuyRow[
       phone: r.phone || null,
       instagram: r.instagram || null,
       tennis_level: r.level,
-      kuy_username: r.username || null,
+      // Username yang sudah diisi admin (impor lama) tidak dikosongkan lagi oleh file tanpa username.
+      kuy_username: r.username || existing.usernames.get(r.regNo) || null,
       amount: r.amount,
       payment_method: r.paymentMethod || null,
       // Waktu bayar → tanggal pendapatan Keuangan (A-8). Nilai kosong tidak menimpa waktu yang
@@ -533,7 +547,8 @@ async function participantsLock(supabase: Supabase, sessionId: string): Promise<
  * Hapus peserta terpilih dari sesi (satu atau banyak). Peserta impor Kuyy / tambahan admin → baris
  * session_participants dihapus + booking member-nya dibatalkan; peserta dari booking → booking dibatalkan.
  * Aturan per peserta (participantRemoveLock): belum check-in, belum masuk line-up / skor; setelah activity
- * selesai hanya tambahan admin. Satu saja yang terkunci → seluruh permintaan ditolak.
+ * selesai hanya impor Kuyy & tambahan admin. Satu saja yang terkunci → seluruh permintaan ditolak. Pemasukan
+ * peserta di Keuangan dikoreksi database (trigger finance_on_participant).
  */
 export async function removeParticipants(sessionId: string, participants: { id: string; memberId: string | null }[]): Promise<ActionResult> {
   const auth = await requireEditor("activities");
@@ -546,7 +561,7 @@ export async function removeParticipants(sessionId: string, participants: { id: 
     sessionState(supabase, sessionId),
     supabase.from("session_matches").select("a1, a2, b1, b2").eq("session_id", sessionId),
     rosterIds.length
-      ? supabase.from("session_participants").select("id, full_name, member_id, checked_in_at, source").eq("session_id", sessionId).in("id", rosterIds)
+      ? supabase.from("session_participants").select("id, full_name, member_id, checked_in_at, source, kuy_username, kuy_reg_no").eq("session_id", sessionId).in("id", rosterIds)
       : Promise.resolve({ data: [] }),
     // Check-in peserta booking website ada di bookings — ikut dicek seperti baris daftar peserta.
     bookingMembers.length
@@ -559,27 +574,35 @@ export async function removeParticipants(sessionId: string, participants: { id: 
   // Aturan yang sama dengan tombol hapus di editor, satu daftar untuk baris peserta & booking website
   // (booking website bukan baris tambahan admin; check-in-nya ada di bookings).
   const bookingCheckedIn = new Set((bookingRows ?? []).map((b) => b.member_id as string));
+  const kuyIds = await kuyImportIds(supabase, sessionId, rows!);
+  if (!kuyIds) return { ok: false, error: "Gagal membaca booking peserta — coba lagi." };
   const candidates = [
-    ...rows!.map((r) => ({ id: r.id as string, label: `${r.full_name}: `, trip: r.source === "trip", checkedIn: Boolean(r.checked_in_at), adminRow: r.source === "admin" })),
-    ...bookingMembers.map((id) => ({ id, label: "", trip: false, checkedIn: bookingCheckedIn.has(id), adminRow: false })),
+    ...rows!.map((r) => ({ id: r.id as string, label: `${r.full_name}: `, trip: r.source === "trip", checkedIn: Boolean(r.checked_in_at), listRow: r.source === "admin" || kuyIds.has(r.id as string) })),
+    ...bookingMembers.map((id) => ({ id, label: "", trip: false, checkedIn: bookingCheckedIn.has(id), listRow: false })),
   ];
   for (const c of candidates) {
-    const lock = participantRemoveLock({ trip: c.trip, checkedIn: c.checkedIn, inMatch: inMatch.has(c.id), finished: state.finished, adminRow: c.adminRow });
+    const lock = participantRemoveLock({ trip: c.trip, checkedIn: c.checkedIn, inMatch: inMatch.has(c.id), finished: state.finished, listRow: c.listRow });
     if (lock) return { ok: false, error: `${c.label}${lock}` };
   }
+  // Activity selesai: booking Kuyy ikut dihapus bersama barisnya → uang yang tercatat lewat booking itu tidak boleh tertinggal.
+  const kuyMembers = state.finished ? rows!.flatMap((r) => (r.member_id && kuyIds.has(r.id as string) ? [r.member_id as string] : [])) : [];
+  const recorded = await bookingIncomeError(sessionId, kuyMembers, ["kuy", "admin"]);
+  if (recorded) return { ok: false, error: recorded };
   const names: string[] = [];
 
   if (rows!.length) {
     const { error } = await supabase.from("session_participants").delete().in("id", rosterIds);
     if (error) return { ok: false, error: `Gagal menghapus: ${error.message}` };
     const memberIds = await withoutTripBuyers(supabase, sessionId, rows!.map((r) => r.member_id as string | null));
+    // Activity selesai: baris Kuyy dobel dihapus tanpa menyentuh booking website milik member itu.
+    const webMembers = memberIds.filter((id) => !kuyMembers.includes(id));
     if (memberIds.length) {
       // Booking hasil impor / tambahan admin dihapus; booking yang dibuat member sendiri di website
       // dibatalkan — keduanya supaya sesi hilang dari My Activities member itu.
       const bookings = () => supabase.from("bookings");
       await Promise.all([
         bookings().delete().eq("session_id", sessionId).eq("status", "registered").in("member_id", memberIds).in("source", ["kuy", "admin"]),
-        bookings().update({ status: "cancelled" }).eq("session_id", sessionId).eq("status", "registered").in("member_id", memberIds).eq("source", "website"),
+        bookings().update({ status: "cancelled" }).eq("session_id", sessionId).eq("status", "registered").in("member_id", webMembers).eq("source", "website"),
       ]);
     }
     names.push(...rows!.map((r) => r.full_name as string));
@@ -591,15 +614,56 @@ export async function removeParticipants(sessionId: string, participants: { id: 
       .eq("session_id", sessionId)
       .in("member_id", bookingMembers)
       .in("status", ["registered", "waitlisted"])
-      .select("member_id");
+      .select("member_id, profiles(full_name)");
     if (error) return { ok: false, error: `Gagal menghapus: ${error.message}` };
     if ((data?.length ?? 0) < bookingMembers.length) return { ok: false, error: "Sebagian peserta sudah check-in atau booking-nya tidak ditemukan." };
-    names.push(...Array(data!.length).fill("member"));
+    names.push(...(data as unknown as { profiles: { full_name: string } | null }[]).map((b) => b.profiles?.full_name ?? "member"));
   }
 
-  await audit(auth.userId, `menghapus ${names.length} peserta dari sesi`, "session", sessionId);
+  await audit(auth.userId, `menghapus ${names.length} peserta dari sesi: ${names.join(", ")}`, "session", sessionId);
   refreshRoster(sessionId, "/admin/activities");
-  return { ok: true, message: names.length === 1 && names[0] !== "member" ? `${names[0]} dihapus dari peserta sesi.` : `${names.length} peserta dihapus dari sesi.` };
+  return { ok: true, message: names.length === 1 ? `${names[0]} dihapus dari peserta sesi.` : `${names.length} peserta dihapus dari sesi.` };
+}
+
+/** Pemasukan bersih otomatis per sumber ("sp:<peserta>" / "bk:<booking>"); null bila gagal dibaca (service role, lihat participantIncome). */
+async function recordedIncome(refs: string[]): Promise<Map<string, number> | null> {
+  if (!refs.length) return new Map();
+  const admin = createSupabaseAdminClient();
+  if (!admin) return null;
+  const { data, error } = await admin.from("finance_transactions").select("source_ref, amount").in("source", ["kuyy_import", "ticket_manual_paid"]).in("source_ref", refs).is("deleted_at", null);
+  if (error) return null;
+  const net = new Map<string, number>();
+  for (const t of data ?? []) net.set(t.source_ref as string, (net.get(t.source_ref as string) ?? 0) + Number(t.amount));
+  return net;
+}
+
+/**
+ * Alasan pembayaran member ini sudah tercatat lewat booking-nya ("Tandai Lunas" / bukti transfer website), bukan
+ * lewat baris peserta; null = belum. `sources` membatasi asal booking yang dicek.
+ */
+async function bookingIncomeError(sessionId: string, memberIds: string[], sources = ["website", "kuy", "admin"]): Promise<string | null> {
+  if (!memberIds.length) return null;
+  const supabase = await createSupabaseServerClient();
+  const { data: bookings, error } = await supabase.from("bookings").select("id").eq("session_id", sessionId).in("member_id", memberIds).in("source", sources);
+  const net = error ? null : await recordedIncome(bookings.map((b) => `bk:${b.id}`));
+  if (!net) return "Gagal membaca pemasukan peserta di Keuangan — coba lagi.";
+  return [...net.values()].some((v) => v > 0) ? "Pembayaran peserta ini sudah tercatat di Keuangan lewat booking-nya, jadi tidak diubah dari sini supaya tidak dobel atau tertinggal." : null;
+}
+
+export type ParticipantIncome = { id: string; amount: number };
+
+/**
+ * Pemasukan yang sudah tercatat di Keuangan per peserta (hanya yang ada) — ditampilkan di konfirmasi hapus,
+ * karena menghapusnya menambah koreksi minus sebesar itu. Dibaca lewat service role: staf Activities belum
+ * tentu punya izin Keuangan, dan RLS akan membuatnya terlihat seperti tanpa pemasukan.
+ */
+export async function participantIncome(participantIds: string[]): Promise<{ ok: true; income: ParticipantIncome[] } | { ok: false; error: string }> {
+  if (!isSupabaseConfigured) return { ok: true, income: [] };
+  const auth = await requireEditor("activities");
+  if ("error" in auth) return { ok: false, error: auth.error };
+  const net = await recordedIncome(participantIds.map((id) => `sp:${id}`));
+  if (!net) return { ok: false, error: "Gagal membaca pemasukan peserta di Keuangan — coba lagi." };
+  return { ok: true, income: participantIds.map((id) => ({ id, amount: net.get(`sp:${id}`) ?? 0 })).filter((i) => i.amount > 0) };
 }
 
 /**
@@ -699,13 +763,14 @@ async function dropUnusedGhost(supabase: Supabase, ghostId: string) {
  * bukan Saldo Kuyy). Peserta yang belum member (tamu) juga bisa diganti nama & nomor HP-nya; data member
  * diubah di profilnya. Boleh kapan saja, juga setelah activity selesai: nominal peserta lunas masuk Keuangan
  * begitu activity selesai, perubahan sesudahnya dicatat sebagai koreksi (trigger finance_on_participant).
+ * Impor Kuyy lama tanpa username: username wajib diisi di simpanan yang sama, sejak itu ikut dihitung Keuangan.
  */
 
 export async function updateParticipantPayment(
   sessionId: string,
   participantId: string,
   // linkMember: jawaban admin atas konfirmasi "tautkan ke member?" — id member (ya) / false (tetap tamu).
-  input: { amount: number; payment: "paid" | "pending"; via: "kuy" | "manual"; name?: string; phone?: string; linkMember?: string | false },
+  input: { amount: number; payment: "paid" | "pending"; via: "kuy" | "manual"; name?: string; phone?: string; linkMember?: string | false; kuyUsername?: string; paidOn?: string },
 ): Promise<ActionResult | ConfirmLinkResult> {
   const auth = await requireEditor("activities");
   if ("error" in auth) return { ok: false, error: auth.error };
@@ -716,12 +781,17 @@ export async function updateParticipantPayment(
   const supabase = await createSupabaseServerClient();
   const { data: row } = await supabase
     .from("session_participants")
-    .select("member_id, ghost_id, full_name, phone")
+    .select("id, member_id, ghost_id, full_name, phone, source, kuy_username, kuy_reg_no, paid_at")
     .eq("id", participantId)
     .eq("session_id", sessionId)
-    .or("is_kuy_import.eq.true,source.eq.admin")
     .maybeSingle();
-  if (!row) return { ok: false, error: "Peserta tidak ditemukan — muat ulang halaman." };
+  const kuyIds = row && (await kuyImportIds(supabase, sessionId, [row]));
+  // Bukan impor Kuyy / tambahan admin (mis. salinan booking website) → pembayarannya tidak diubah di sini.
+  if (!row || !kuyIds || (row.source !== "admin" && !kuyIds.has(participantId))) return { ok: false, error: "Peserta tidak ditemukan — muat ulang halaman." };
+  const kuyImport = kuyIds.has(participantId);
+  const needsKuyUsername = kuyImport && !row.kuy_username;
+  const kuy = kuyPaymentPatch({ kuyImport, needsKuyUsername, paidOn: row.paid_at ? todayWib(new Date(row.paid_at as string)) : "" }, input, todayWib());
+  if ("error" in kuy) return { ok: false, error: kuy.error };
 
   // Nama & nomor HP hanya untuk tamu (belum member) — data member mengikuti profilnya.
   const guest = !row.member_id && input.name !== undefined;
@@ -750,6 +820,10 @@ export async function updateParticipantPayment(
   if (member && input.linkMember !== member.id) {
     return confirmLinkResult(member);
   }
+  // Mulai dihitung Keuangan dari baris ini → pastikan uangnya belum tercatat lewat booking member itu.
+  const payer = member?.id ?? (row.member_id as string | null);
+  const recorded = needsKuyUsername && payer ? await bookingIncomeError(sessionId, [payer]) : null;
+  if (recorded) return { ok: false, error: recorded };
   // Nama tidak diubah (beda huruf besar/kecil tetap sama) → tamu ini memang orang yang sama: ghost-nya diklaim &
   // riwayat activity lainnya ikut pindah. Nama diubah → slotnya dipakai orang lain: hanya baris ini yang ditautkan.
   const claimGhost = Boolean(member && row.ghost_id && name.toLowerCase() === normName(row.full_name as string | null).toLowerCase());
@@ -788,6 +862,8 @@ export async function updateParticipantPayment(
       payment_status: payment,
       payment_channel: via,
       amount_edited_at: now,
+      ...(kuy.username ? { kuy_username: kuy.username } : {}),
+      ...(kuy.paidOn ? { paid_at: wibAt(kuy.paidOn, "12:00").toISOString() } : {}),
       ...(member
         ? { member_id: member.id, full_name: member.fullName, phone, email: member.email || null, details_edited_at: now, ...(claimGhost ? {} : { ghost_id: null }) }
         : detailsChanged
@@ -841,14 +917,41 @@ async function sessionState(supabase: Supabase, sessionId: string): Promise<{ er
   };
 }
 
-type Participants = { regNos: Set<string>; memberRegNo: Map<string, string> };
+type Participants = { regNos: Set<string>; memberRegNo: Map<string, string>; usernames: Map<string, string>; people: ImportPerson[] };
 
-/** Peserta yang sudah tercatat di sesi (nomor registrasi & member → nomornya); null bila gagal dibaca. */
+/** Peserta yang sudah tercatat di sesi (per nomor registrasi, member → nomornya, username Kuyy, identitas); null bila gagal dibaca. */
 async function existingParticipants(supabase: Supabase, sessionId: string): Promise<Participants | null> {
-  const { data, error } = await supabase.from("session_participants").select("kuy_reg_no, member_id").eq("session_id", sessionId);
+  const { data, error } = await supabase.from("session_participants").select("kuy_reg_no, member_id, ghost_id, kuy_username, full_name, phone, email").eq("session_id", sessionId);
   if (error) return null;
-  const rows = (data ?? []) as { kuy_reg_no: string; member_id: string | null }[];
-  return { regNos: new Set(rows.map((r) => r.kuy_reg_no)), memberRegNo: new Map(rows.flatMap((r) => (r.member_id ? [[r.member_id, r.kuy_reg_no] as const] : []))) };
+  const rows = (data ?? []) as { kuy_reg_no: string; member_id: string | null; ghost_id: string | null; kuy_username: string | null; full_name: string; phone: string | null; email: string | null }[];
+  return {
+    regNos: new Set(rows.map((r) => r.kuy_reg_no)),
+    memberRegNo: new Map(rows.flatMap((r) => (r.member_id ? [[r.member_id, r.kuy_reg_no] as const] : []))),
+    usernames: new Map(rows.flatMap((r) => (r.kuy_username ? [[r.kuy_reg_no, r.kuy_username] as const] : []))),
+    people: rows.map((r) => ({ regNo: r.kuy_reg_no, names: [r.full_name], memberId: r.member_id, ghostId: r.ghost_id, phone: r.phone, email: r.email })),
+  };
+}
+
+/** Member yang booking langsung (website / tambahan admin) di sesi ini; null bila gagal dibaca. */
+async function websiteBookers(supabase: Supabase, sessionId: string): Promise<ImportPerson[] | null> {
+  const { data, error } = await supabase.from("bookings").select("member_id, profiles(full_name, email, phone)").eq("session_id", sessionId).neq("source", "kuy").neq("status", "cancelled");
+  if (error) return null;
+  type Row = { member_id: string; profiles: { full_name: string; email: string | null; phone: string | null } | null };
+  return ((data ?? []) as unknown as Row[]).map((b) => ({ regNo: "", names: [b.profiles?.full_name ?? "Member"], memberId: b.member_id, phone: b.profiles?.phone, email: b.profiles?.email }));
+}
+
+type KuyColumns = { id: string; member_id: string | null; source: string; kuy_username: string | null; kuy_reg_no: string | null };
+
+/** Id baris peserta yang termasuk impor Kuyy (isKuyImport); null bila booking-nya gagal dibaca. */
+async function kuyImportIds(supabase: Supabase, sessionId: string, rows: KuyColumns[]): Promise<Set<string> | null> {
+  const members = rows.flatMap((r) => r.member_id ?? []);
+  const { data, error } = members.length
+    ? await supabase.from("bookings").select("member_id, source").eq("session_id", sessionId).in("member_id", members)
+    : { data: [], error: null };
+  if (error) return null;
+  const sourceOf = new Map((data ?? []).map((b) => [b.member_id as string, b.source as string]));
+  const kuy = rows.filter((r) => isKuyImport({ source: r.source, kuyUsername: r.kuy_username, regNo: r.kuy_reg_no, bookingSource: sourceOf.get(r.member_id ?? "") ?? null }));
+  return new Set(kuy.map((r) => r.id));
 }
 
 /** Member ini sudah ada di sesi dengan nomor registrasi lain → baris ini akan jadi duplikat. */

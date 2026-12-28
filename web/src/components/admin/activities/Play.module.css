@@ -770,6 +770,16 @@
   gap: 4px;
 }
 
+/* Peringatan impor di bawah nama: teks penuh, tidak dipotong elipsis */
+.importMeta .rowWarning {
+  overflow: visible;
+  color: var(--color-navy-900);
+  white-space: normal;
+  background: rgb(250 204 21 / 0.16);
+  padding: 2px var(--space-8);
+  border-radius: 6px;
+}
+
 .memberLabel {
   font-family: var(--font-ui);
   font-weight: var(--weight-medium);

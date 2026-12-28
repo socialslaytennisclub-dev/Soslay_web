@@ -15,6 +15,10 @@ Kode: `web/src/app/api/mcp/route.ts`, `web/src/server/mcp/*`.
 | `preview_activity_import` | Cek tanpa menyimpan: venue yang dipakai, member yang cocok, yang belum daftar (ghost), yang dilewati |
 | `import_activity` | Buat activity + masukkan peserta (setelah admin setuju dengan preview). Opsional `cover_url` = gambar event Kuyy (static.kuyy.app): server mengunduh & meng-upload ke bucket `session-covers`, lalu jadi foto cover. Foto gagal diunduh → activity tetap dibuat tanpa cover |
 | `set_activity_cover` | Pasang / ganti foto cover activity yang sudah ada dengan gambar event Kuyy |
+| `list_participants` | Daftar peserta: nomor registrasi, sumber, status bayar, tanggal bayar, check-in, bisa dihapus atau alasannya |
+| `import_participants` | Impor peserta Kuyy ke activity yang sudah ada. `dry_run: true` menampilkan kecocokan member + peringatan (username Kuyy kosong, mungkin sudah ada dengan nomor registrasi lain) |
+| `update_participant_payment` | Ubah nominal / status / jalur bayar impor Kuyy & tambahan admin. Impor lama yang username-nya kosong wajib menyertakan `kuy_username`; `paid_on` = tanggal bayar (catatan, Keuangan memakai tanggal activity) |
+| `remove_participant` | Hapus peserta yang belum check-in & tidak ada di line-up / skor; setelah activity selesai hanya impor Kuyy & tambahan admin. Tanpa `confirm: true` hanya pratinjau, termasuk koreksi minus di Keuangan |
 | `generate_lineup` | Line-up acak mabar per ronde (Americano / Rotating Partner) — aturan sama dengan tombol "Generate otomatis / Acak ulang" admin. Default pratinjau + kode acakan; simpan dengan `dry_run: false` + `code` yang sama (tersimpan persis sama dengan pratinjau) |
 | `get_lineup` | Line-up tersimpan per ronde (Tim A vs Tim B, skor, yang istirahat) + ringkasan: jumlah main, partner berulang, istirahat dua ronde berturut-turut, selisih level tim, level & sumbernya, id pemain |
 | `update_lineup` | Tukar pemain per ronde (main ↔ main, atau yang istirahat masuk menggantikan). Default pratinjau sebelum → sesudah + kode; simpan dengan `dry_run: false` + `code` yang sama |

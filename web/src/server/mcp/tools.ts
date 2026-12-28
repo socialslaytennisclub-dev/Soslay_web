@@ -4,11 +4,12 @@ import { activityTypes } from "@/content/activity";
 import { SESSION_DESCRIPTION_MAX } from "@/lib/session-limits";
 import { matchVenue } from "@/lib/kuy-activity";
 import { wibAt } from "@/lib/format";
+import { incomeCorrectionNote } from "@/lib/kuy-participant";
 import { fromWibLocal, visibleUntilFor } from "@/lib/visible-until";
 import { PUBLIC_SITE_URL } from "@/lib/wa-invite";
 import { importActivityRows, type ImportActivityInput } from "@/server/admin/actions/import-activity";
 import { discardSessionCover, kuyCoverUrlError, setSessionCoverFromKuy, uploadKuyCover } from "@/server/admin/kuy-cover";
-import { addParticipantManual, importKuyRows, lookupParticipant, previewKuyRows, removeParticipants, updateParticipantPayment } from "@/server/admin/actions/play";
+import { addParticipantManual, importKuyRows, lookupParticipant, participantIncome, previewKuyRows, removeParticipants, updateParticipantPayment } from "@/server/admin/actions/play";
 import { findMemberByPhone, normalizeIndoPhone, searchMembers } from "@/server/admin/identity";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { localPhone, samePhone } from "@/lib/wa-invite";
@@ -95,7 +96,12 @@ const toRowInput = (p: z.infer<typeof participant>): KuyRowInput => ({
 
 type PreviewRow = Extract<Awaited<ReturnType<typeof previewKuyRows>>, { ok: true }>["preview"]["rows"][number];
 const previewLine = (r: PreviewRow) =>
-  `- ${r.member?.name ?? r.name}: ${r.skipReason ? `DILEWATI (${r.skipReason})` : r.member ? `member ${r.member.code} (cocok via ${r.member.by})` : r.ghost ? `belum daftar, ghost lama (${r.ghost.activities} aktivitas)` : "belum daftar, ghost baru"}`;
+  `- ${r.member?.name ?? r.name}: ${r.skipReason ? `DILEWATI (${r.skipReason})` : r.member ? `member ${r.member.code} (cocok via ${r.member.by})` : r.ghost ? `belum daftar, ghost lama (${r.ghost.activities} aktivitas)` : "belum daftar, ghost baru"}${r.existing && !r.skipReason ? " · sudah tercatat di sesi" : ""}${r.warnings.map((w) => `\n  Peringatan: ${w}`).join("")}`;
+/** Baris ringkas jumlah peringatan; [] bila tidak ada. */
+const warningCount = (rows: PreviewRow[]) => {
+  const n = rows.filter((r) => r.warnings.length && !r.existing).length;
+  return n ? [`${n} peserta punya peringatan: tunjukkan ke admin sebelum menyimpan (tetap boleh dilanjutkan).`] : [];
+};
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError && { isError }) });
@@ -265,6 +271,8 @@ const paymentInput = z.object({
   via: z.enum(["kuy", "manual"]).optional().describe("Jalur bayar: kuy = lewat Kuyy (masuk Saldo Kuyy), manual = bayar langsung / transfer (masuk akun bayar manual, mis. BCA)"),
   name: z.string().optional().describe("Hanya tamu (belum member): ganti nama"),
   phone: z.string().optional().describe("Hanya tamu (belum member): ganti nomor HP"),
+  kuy_username: z.string().optional().describe('Username Kuyy (kolom "Username"). Wajib untuk impor Kuyy lama yang username-nya kosong; selain itu jangan dikirim'),
+  paid_on: DATE.optional().describe('Hanya impor Kuyy: tanggal bayar (WIB) YYYY-MM-DD, kolom "Join date" di file Kuyy. Catatan saja, Keuangan memakai tanggal activity'),
   link_member: z
     .union([z.string().min(1), z.literal(false)])
     .optional()
@@ -310,6 +318,7 @@ export const TOOLS = [
           `Slay Point per kehadiran: ${input.points ?? "default tipe activity"}`,
           `Foto cover: ${!args.cover_url?.trim() ? "tidak ada (pakai foto venue)" : (kuyCoverUrlError(args.cover_url) ?? "dari Kuyy (diunduh & di-upload saat import)")}`,
           !rows.length ? "Peserta: belum ada — activity dibuat tanpa peserta (tambahkan nanti lewat import XLSX di activity itu)" : `Peserta: ${rows.filter((r) => r.member && !r.skipReason).length} member, ${rows.filter((r) => !r.member && !r.skipReason).length} belum daftar, ${rows.filter((r) => r.skipReason).length} dilewati`,
+          ...warningCount(rows),
           ...rows.map(previewLine),
           "",
           "Belum disimpan. Panggil import_activity dengan data yang sama untuk membuat activity.",
@@ -400,7 +409,7 @@ export const TOOLS = [
   },
   {
     name: "list_participants",
-    description: "Daftar peserta activity (member / ghost, sumber, status bayar, check-in, dan apakah bisa dihapus). Activity dicari dengan id, slug, atau link.",
+    description: "Daftar peserta activity (member / ghost, nomor registrasi, sumber, status bayar, check-in, dan apakah bisa dihapus). Activity dicari dengan id, slug, atau link.",
     schema: z.object({ activity: z.string().min(1).describe(ACTIVITY_REF) }),
     run: async (args: { activity: string }): Promise<ToolResult> => {
       const s = await loadActivity(args.activity);
@@ -459,7 +468,7 @@ export const TOOLS = [
   {
     name: "import_participants",
     description:
-      "Tambah / perbarui banyak peserta activity yang sudah ada dari daftar Kuyy (sama dengan Import XLSX dari Kuy di activity: dicocokkan ke member, belum daftar jadi ghost member, impor ulang memperbarui per nomor registrasi). Panggil dengan dry_run true dulu dan tunjukkan hasilnya ke admin.",
+      "Tambah / perbarui banyak peserta activity yang sudah ada dari daftar Kuyy (sama dengan Import XLSX dari Kuy di activity: dicocokkan ke member, belum daftar jadi ghost member, impor ulang memperbarui per nomor registrasi). Panggil dengan dry_run true dulu dan tunjukkan hasilnya ke admin, termasuk peringatan username Kuyy kosong & peserta yang mungkin dobel.",
     schema: importInput,
     run: async (args: z.infer<typeof importInput>): Promise<ToolResult> => {
       const s = await loadActivity(args.activity);
@@ -474,6 +483,7 @@ export const TOOLS = [
           [
             head,
             `Peserta: ${list.filter((r) => r.member && !r.skipReason).length} member, ${list.filter((r) => !r.member && !r.skipReason).length} belum daftar, ${list.filter((r) => r.skipReason).length} dilewati`,
+            ...warningCount(list),
             ...list.map(previewLine),
             "",
             "Belum disimpan. Panggil import_participants lagi tanpa dry_run untuk menyimpan.",
@@ -487,7 +497,7 @@ export const TOOLS = [
   {
     name: "update_participant_payment",
     description:
-      "Ubah pembayaran satu peserta activity: nominal, status bayar (lunas / belum bayar), dan jalur bayar (Kuy / Manual) — sama dengan menu ⋮ → Ubah pembayaran di admin. Tamu (belum member) juga bisa diganti nama & nomor HP-nya. Hanya peserta import Kuyy & tambahan admin; booking website & paket trip ditolak. Field yang tidak dikirim tidak berubah. Panggil dengan dry_run true dulu dan tunjukkan perubahannya ke admin.",
+      "Ubah pembayaran satu peserta activity: nominal, status bayar (lunas / belum bayar), dan jalur bayar (Kuy / Manual) — sama dengan menu ⋮ → Ubah pembayaran di admin. Tamu (belum member) juga bisa diganti nama & nomor HP-nya. Hanya peserta import Kuyy & tambahan admin; booking website & paket trip ditolak. Impor Kuyy lama yang username-nya kosong: kirim juga kuy_username, supaya pembayarannya masuk Keuangan. Field yang tidak dikirim tidak berubah. Panggil dengan dry_run true dulu dan tunjukkan perubahannya ke admin.",
     schema: paymentInput,
     run: async (args: z.infer<typeof paymentInput>): Promise<ToolResult> => {
       const s = await loadActivity(args.activity);
@@ -497,7 +507,7 @@ export const TOOLS = [
       const p = picked.picked[0];
       const lock = paymentLock(p);
       if (lock) return text(`Pembayaran ${p.name} ${lock}`, true);
-      const change = paymentChange(p, args);
+      const change = paymentChange(s, p, args);
       if ("error" in change) return text(change.error, true);
       const head = `Activity: ${s.title} · peserta ${p.name}\n${adminLink(s.id)}`;
       if (!change.changes.length) return text(`${head}\nTidak ada perubahan — semua nilai sudah sama.`);
@@ -512,7 +522,7 @@ export const TOOLS = [
         const ownerIn = owner ? s.participants.some((x) => x.memberId === owner.id && x.id !== x.memberId) : false;
         if (owner && ownerIn && !samePhone(phone, p.phone)) return text(`${owner.fullName} sudah ada di activity ini — hapus salah satu barisnya dulu.`, true);
         const link = owner && !ownerIn ? [`Nomor HP ${phone} milik member ${owner.fullName} (${owner.memberCode}) — saat menyimpan, admin akan diminta konfirmasi untuk menautkan peserta ini ke akunnya (link_member).`] : [];
-        return text([head, "Perubahan (BELUM disimpan):", ...change.changes, note, ...link, "", "Panggil lagi tanpa dry_run untuk menyimpan."].join("\n"));
+        return text([head, "Perubahan (BELUM disimpan):", ...change.changes, note, ...(change.warning ? [`Peringatan: ${change.warning}`] : []), ...link, "", "Panggil lagi tanpa dry_run untuk menyimpan."].join("\n"));
       }
       const res = await updateParticipantPayment(s.id, p.id, { ...change.input, linkMember: args.link_member });
       if (!res.ok && "confirmLink" in res) {
@@ -522,13 +532,13 @@ export const TOOLS = [
           true,
         );
       }
-      return res.ok ? text([head, "Disimpan:", ...change.changes, res.message].join("\n")) : text(res.error, true);
+      return res.ok ? text([head, "Disimpan:", ...change.changes, res.message, ...(change.warning ? [`Peringatan: ${change.warning}`] : [])].join("\n")) : text(res.error, true);
     },
   },
   {
     name: "remove_participant",
     description:
-      "Hapus peserta dari activity (satu atau beberapa). Default hanya menampilkan siapa yang akan dihapus; hapus sungguhan dengan confirm true SETELAH admin setuju. Aturan sama dengan tombol hapus di admin: yang sudah check-in, masuk line-up / skor, pembeli paket trip, atau (activity selesai) bukan tambahan admin tidak bisa dihapus.",
+      "Hapus peserta dari activity (satu atau beberapa). Default hanya menampilkan siapa yang akan dihapus; hapus sungguhan dengan confirm true SETELAH admin setuju. Aturan sama dengan tombol hapus di admin: yang sudah check-in, masuk line-up / skor, pembeli paket trip, atau (activity selesai) booking website tidak bisa dihapus. Peserta yang pemasukannya sudah tercatat di Keuangan akan memunculkan koreksi minus: tunjukkan ke admin.",
     schema: removeInput,
     run: async (args: z.infer<typeof removeInput>): Promise<ToolResult> => {
       const s = await loadActivity(args.activity);
@@ -542,7 +552,12 @@ export const TOOLS = [
       if (locked.length) return text(`Tidak ada yang dihapus — peserta ini tidak bisa dihapus:\n${locked.join("\n")}`, true);
       const head = `Activity: ${s.title}\n${adminLink(s.id)}`;
       const names = res.picked.map((p) => `- ${p.name}${p.memberCode ? ` (${p.memberCode})` : ""}`);
-      if (!args.confirm) return text([head, `Akan dihapus (${names.length}):`, ...names, "", "Belum dihapus. Tunjukkan ke admin; setelah setuju panggil lagi dengan confirm true."].join("\n"));
+      if (!args.confirm) {
+        const recorded = s.displayStatus === "completed" ? await participantIncome(res.picked.map((p) => p.id)) : { ok: true as const, income: [] };
+        if (!recorded.ok) return text(recorded.error, true);
+        const notes = recorded.income.map((i) => incomeCorrectionNote(res.picked.find((p) => p.id === i.id)!.name, i.amount));
+        return text([head, `Akan dihapus (${names.length}):`, ...names, ...notes, "", "Belum dihapus. Tunjukkan ke admin; setelah setuju panggil lagi dengan confirm true."].join("\n"));
+      }
       const done = await removeParticipants(s.id, res.picked.map((p) => ({ id: p.id, memberId: p.memberId })));
       return done.ok ? text(`${head}\n${done.message}`) : text(done.error, true);
     },

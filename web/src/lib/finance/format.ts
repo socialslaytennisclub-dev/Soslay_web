@@ -92,7 +92,8 @@ export function dateTimeWib(iso: string): string {
   return `${date}, ${time} WIB`;
 }
 
+const WIB_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" });
 /** Tanggal hari ini WIB sebagai YYYY-MM-DD. */
 export function todayWib(now = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(now);
+  return WIB_DATE.format(now);
 }
