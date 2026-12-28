@@ -11,7 +11,7 @@ import { TRIP_PLACEHOLDER, TRIP_TYPE } from "@/lib/trips";
 import { shrinkImage } from "@/lib/image-resize";
 import { SESSION_DESCRIPTION_MAX } from "@/lib/session-limits";
 import { incomeCorrectionNote } from "@/lib/kuy-participant";
-import { isSessionEnded, participantRemoveLock, participantsLockReason } from "@/lib/session-lock";
+import { isListRow, isSessionEnded, participantRemoveLock, participantsLockReason } from "@/lib/session-lock";
 import { memberInviteWaLink } from "@/lib/wa-invite";
 import { clearParticipants, participantIncome, removeParticipants } from "@/server/admin/actions/play";
 import { deleteSession, deleteSessionMistake, discardSessionUploads, saveSession, setCheckIn, uploadSessionCover, type SessionInput } from "@/server/admin/actions/sessions";
@@ -368,9 +368,8 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
   // Status selesai dihitung server saat halaman dimuat (diakhiri / ditutup otomatis) — tidak memakai jam
   // browser saat render, supaya hasil server & browser sama. Server tetap mengecek ulang saat menghapus.
   const finished = session.displayStatus === "completed";
-  // Baris booking (id = memberId) bukan baris daftar peserta.
   const removeLock = (p: SessionParticipant) =>
-    participantRemoveLock({ trip: p.source === "trip", checkedIn: isCheckedIn(p), inMatch: inMatch.has(p.id), finished, listRow: p.kuyImport || (p.source === "admin" && p.id !== p.memberId) });
+    participantRemoveLock({ trip: p.source === "trip", checkedIn: isCheckedIn(p), inMatch: inMatch.has(p.id), finished, listRow: isListRow(p) });
   const toggleSelected = (id: string) =>
     setSelected((prev) => {
       const next = new Set(prev);

@@ -4,7 +4,7 @@
  *
  *   npm run kuy:check
  */
-import { doubleIncomeWarning, importWarnings, incomeCorrectionNote, isKuyImport, kuyPaymentPatch, needsKuyUsername, type ImportPerson } from "../src/lib/kuy-participant";
+import { doubleIncomeWarning, importWarnings, incomeCorrectionNote, isKuyImport, kuyPaymentPatch, type ImportPerson } from "../src/lib/kuy-participant";
 import { participantRemoveLock } from "../src/lib/session-lock";
 import type { SessionDetail, SessionParticipant } from "../src/server/admin/types";
 import { participantLine, paymentChange, paymentLock, removeLock } from "../src/server/mcp/participants";
@@ -13,13 +13,12 @@ import { check, done } from "./_check";
 // ── Mana yang impor Kuyy (AC 6, 8) ──
 const row = { source: "kuy", kuyUsername: null, regNo: "U3", bookingSource: null };
 check(isKuyImport({ ...row, kuyUsername: "budi" }), "username terisi = impor Kuyy");
-check(isKuyImport(row) && needsKuyUsername(row), "impor lama tamu tanpa username");
-check(needsKuyUsername({ ...row, bookingSource: "kuy" }), "impor lama member (booking dari Kuyy)");
+check(isKuyImport(row), "impor lama tamu tanpa username");
+check(isKuyImport({ ...row, bookingSource: "kuy" }), "impor lama member (booking dari Kuyy)");
 check(!isKuyImport({ ...row, regNo: "B-123", bookingSource: "kuy" }), "salinan booking (B-…) bukan impor Kuyy");
 check(!isKuyImport({ ...row, regNo: "B1", bookingSource: "website" }), "salinan booking website lama (B1) bukan impor Kuyy");
-check(needsKuyUsername({ ...row, bookingSource: "website" }), "nomor Kuyy (U3) tetap impor Kuyy walau member itu juga booking di website");
+check(isKuyImport({ ...row, bookingSource: "website" }), "nomor Kuyy (U3) tetap impor Kuyy walau member itu juga booking di website");
 check(!isKuyImport({ ...row, source: "website" }) && !isKuyImport({ ...row, source: "admin" }) && !isKuyImport({ ...row, source: "trip" }), "website / admin / trip bukan impor Kuyy");
-check(!needsKuyUsername({ ...row, kuyUsername: "budi" }), "username sudah ada tidak diminta lagi");
 
 // ── Hapus (AC 1, 2, 15): aturan admin & MCP satu fungsi ──
 const kuyGuest: SessionParticipant = {

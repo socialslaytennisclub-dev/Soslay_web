@@ -2,7 +2,7 @@ import "server-only";
 import { formatRupiahPlain, PAYMENT_CHANNEL_LABEL } from "@/lib/admin-labels";
 import { todayWib } from "@/lib/finance/format";
 import { doubleIncomeWarning, kuyPaymentPatch } from "@/lib/kuy-participant";
-import { participantRemoveLock } from "@/lib/session-lock";
+import { isListRow, participantRemoveLock } from "@/lib/session-lock";
 import { normName } from "@/lib/text";
 import { changedPhoneError, samePhone } from "@/lib/wa-invite";
 import type { SessionDetail, SessionParticipant } from "@/server/admin/types";
@@ -24,7 +24,7 @@ export function removeLock(s: SessionDetail, p: SessionParticipant): string | nu
     checkedIn: p.checkedIn,
     inMatch: inMatch.has(p.id),
     finished: s.displayStatus === "completed",
-    listRow: p.kuyImport || (p.source === "admin" && p.id !== p.memberId),
+    listRow: isListRow(p),
   });
 }
 

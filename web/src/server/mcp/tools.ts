@@ -552,10 +552,12 @@ export const TOOLS = [
       if (locked.length) return text(`Tidak ada yang dihapus — peserta ini tidak bisa dihapus:\n${locked.join("\n")}`, true);
       const head = `Activity: ${s.title}\n${adminLink(s.id)}`;
       const names = res.picked.map((p) => `- ${p.name}${p.memberCode ? ` (${p.memberCode})` : ""}`);
-      const recorded = s.displayStatus === "completed" ? await participantIncome(res.picked.map((p) => p.id)) : { ok: true as const, income: [] };
-      if (!recorded.ok) return text(recorded.error, true);
-      const notes = recorded.income.map((i) => incomeCorrectionNote(res.picked.find((p) => p.id === i.id)!.name, i.amount));
-      if (!args.confirm) return text([head, `Akan dihapus (${names.length}):`, ...names, ...notes, "", "Belum dihapus. Tunjukkan ke admin; setelah setuju panggil lagi dengan confirm true."].join("\n"));
+      if (!args.confirm) {
+        const recorded = s.displayStatus === "completed" ? await participantIncome(res.picked.map((p) => p.id)) : { ok: true as const, income: [] };
+        if (!recorded.ok) return text(recorded.error, true);
+        const notes = recorded.income.map((i) => incomeCorrectionNote(res.picked.find((p) => p.id === i.id)!.name, i.amount));
+        return text([head, `Akan dihapus (${names.length}):`, ...names, ...notes, "", "Belum dihapus. Tunjukkan ke admin; setelah setuju panggil lagi dengan confirm true."].join("\n"));
+      }
       const done = await removeParticipants(s.id, res.picked.map((p) => ({ id: p.id, memberId: p.memberId })));
       return done.ok ? text(`${head}\n${done.message}`) : text(done.error, true);
     },

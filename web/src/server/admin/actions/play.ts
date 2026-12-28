@@ -198,15 +198,13 @@ async function previewRows(sessionId: string | null, fileName: string, fileSize:
 
   const members = await matchMembers(parsedRows);
   let existing: Participants = { regNos: new Set(), memberRegNo: new Map(), usernames: new Map(), people: [] };
-  let booked: ImportPerson[] = [];
   let ghosts = new Map<string, GhostRow>();
   let ghostCounts = new Map<string, number>();
   const supabase = session.mode === "live" ? await createSupabaseServerClient() : null;
   if (supabase && sessionId) {
     const [read, web] = await Promise.all([existingParticipants(supabase, sessionId), websiteBookers(supabase, sessionId)]);
     if (!read || !web) return { ok: false, error: "Gagal membaca peserta yang sudah tercatat — coba lagi." };
-    existing = read;
-    booked = web.filter((b) => !read.memberRegNo.has(b.memberId!));
+    existing = { ...read, people: [...read.people, ...web.filter((b) => !read.memberRegNo.has(b.memberId!))] };
   }
   const rows = skipRepeatMembers(parsedRows, members, existing);
   if (supabase) {
@@ -220,7 +218,7 @@ async function previewRows(sessionId: string | null, fileName: string, fileSize:
         const member = members.get(r.regNo);
         return { regNo: r.regNo, username: r.username || (existing.usernames.get(r.regNo) ?? ""), names: [r.name, member?.name], memberId: member?.id, ghostId: ghosts.get(r.regNo)?.id, phone: r.phone, email: r.email };
       }),
-    [...existing.people, ...booked],
+    existing.people,
   );
   return {
     ok: true,
@@ -630,8 +628,9 @@ export async function removeParticipants(sessionId: string, participants: { id: 
 /** Pemasukan bersih otomatis per sumber ("sp:<peserta>" / "bk:<booking>"); null bila gagal dibaca (service role, lihat participantIncome). */
 async function recordedIncome(refs: string[]): Promise<Map<string, number> | null> {
   if (!refs.length) return new Map();
-  const { data, error } =
-    (await createSupabaseAdminClient()?.from("finance_transactions").select("source_ref, amount").in("source", ["kuyy_import", "ticket_manual_paid"]).in("source_ref", refs).is("deleted_at", null)) ?? { data: null, error: true };
+  const admin = createSupabaseAdminClient();
+  if (!admin) return null;
+  const { data, error } = await admin.from("finance_transactions").select("source_ref, amount").in("source", ["kuyy_import", "ticket_manual_paid"]).in("source_ref", refs).is("deleted_at", null);
   if (error) return null;
   const net = new Map<string, number>();
   for (const t of data ?? []) net.set(t.source_ref as string, (net.get(t.source_ref as string) ?? 0) + Number(t.amount));
@@ -941,20 +940,18 @@ async function websiteBookers(supabase: Supabase, sessionId: string): Promise<Im
   return ((data ?? []) as unknown as Row[]).map((b) => ({ regNo: "", names: [b.profiles?.full_name ?? "Member"], memberId: b.member_id, phone: b.profiles?.phone, email: b.profiles?.email }));
 }
 
-type KuyColumns = { id: unknown; member_id: unknown; source: unknown; kuy_username: unknown; kuy_reg_no: unknown };
+type KuyColumns = { id: string; member_id: string | null; source: string; kuy_username: string | null; kuy_reg_no: string | null };
 
 /** Id baris peserta yang termasuk impor Kuyy (isKuyImport); null bila booking-nya gagal dibaca. */
 async function kuyImportIds(supabase: Supabase, sessionId: string, rows: KuyColumns[]): Promise<Set<string> | null> {
-  const members = rows.flatMap((r) => (r.member_id ? [r.member_id as string] : []));
+  const members = rows.flatMap((r) => r.member_id ?? []);
   const { data, error } = members.length
     ? await supabase.from("bookings").select("member_id, source").eq("session_id", sessionId).in("member_id", members)
     : { data: [], error: null };
   if (error) return null;
   const sourceOf = new Map((data ?? []).map((b) => [b.member_id as string, b.source as string]));
-  const kuy = rows.filter((r) =>
-    isKuyImport({ source: r.source as string, kuyUsername: r.kuy_username as string | null, regNo: r.kuy_reg_no as string | null, bookingSource: sourceOf.get(r.member_id as string) ?? null }),
-  );
-  return new Set(kuy.map((r) => r.id as string));
+  const kuy = rows.filter((r) => isKuyImport({ source: r.source, kuyUsername: r.kuy_username, regNo: r.kuy_reg_no, bookingSource: sourceOf.get(r.member_id ?? "") ?? null }));
+  return new Set(kuy.map((r) => r.id));
 }
 
 /** Member ini sudah ada di sesi dengan nomor registrasi lain → baris ini akan jadi duplikat. */

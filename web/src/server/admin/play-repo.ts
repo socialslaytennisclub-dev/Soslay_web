@@ -1,7 +1,7 @@
 import "server-only";
 import { DEFAULT_TARGET_POINTS } from "@/lib/americano";
 import { todayWib } from "@/lib/finance/format";
-import { isKuyImport, needsKuyUsername } from "@/lib/kuy-participant";
+import { isKuyImport } from "@/lib/kuy-participant";
 import { currentRoundOf } from "@/lib/rounds";
 import { DEFAULT_PODIUM_BONUS, toPodiumBonus } from "@/lib/standings";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -63,7 +63,6 @@ type RosterRow = {
   amount: number;
   payment_status: "paid" | "pending";
   payment_channel: "kuy" | "manual";
-  is_kuy_import: boolean;
   paid_at: string | null;
 };
 type HostRow = { member_id: string; role: "host" | "photographer" };
@@ -95,7 +94,7 @@ export async function loadSessionPlay(session: DataSession, live: boolean, booki
       .single<PlayRow>(),
     supabase
       .from("session_participants")
-      .select("id, member_id, full_name, kuy_username, ghost_id, phone, tennis_level, kuy_reg_no, checked_in_at, source, amount, payment_status, payment_channel, is_kuy_import, paid_at")
+      .select("id, member_id, full_name, kuy_username, ghost_id, phone, tennis_level, kuy_reg_no, checked_in_at, source, amount, payment_status, payment_channel, paid_at")
       .eq("session_id", id)
       .returns<RosterRow[]>(),
     supabase.from("session_hosts").select("member_id, role").eq("session_id", id).returns<HostRow[]>(),
@@ -143,8 +142,7 @@ export async function loadSessionPlay(session: DataSession, live: boolean, booki
       ? [...roster.data]
           .sort((a, b) => byRegNo(a.kuy_reg_no, b.kuy_reg_no))
           .map((r) => {
-            const kind = { source: r.source, kuyUsername: r.kuy_username, regNo: r.kuy_reg_no, bookingSource: (r.member_id && bookingSources.get(r.member_id)) || null };
-            const missingUsername = needsKuyUsername(kind);
+            const kuyImport = isKuyImport({ source: r.source, kuyUsername: r.kuy_username, regNo: r.kuy_reg_no, bookingSource: (r.member_id && bookingSources.get(r.member_id)) || null });
             return {
               id: r.id,
               memberId: r.member_id,
@@ -156,11 +154,11 @@ export async function loadSessionPlay(session: DataSession, live: boolean, booki
               level: r.tennis_level,
               payment: r.payment_status,
               regNo: r.kuy_reg_no,
-              kuyImport: isKuyImport(kind),
-              needsKuyUsername: missingUsername,
+              kuyImport,
+              needsKuyUsername: kuyImport && !r.kuy_username,
               paidOn: r.paid_at ? todayWib(new Date(r.paid_at)) : "",
               // Pembayaran bisa diubah admin: baris file Kuyy & tambahan admin.
-              editablePayment: r.is_kuy_import || missingUsername || r.source === "admin" ? { amount: r.amount, via: r.payment_channel } : null,
+              editablePayment: kuyImport || r.source === "admin" ? { amount: r.amount, via: r.payment_channel } : null,
               status: r.checked_in_at ? "attended" : "registered",
               source: r.source,
               checkedIn: Boolean(r.checked_in_at),

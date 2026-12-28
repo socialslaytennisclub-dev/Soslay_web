@@ -11,7 +11,7 @@ import { updateParticipantPayment } from "@/server/admin/actions/play";
 import type { SessionParticipant } from "@/server/admin/types";
 import { SingleChips } from "../ui/AdminForm";
 import { AdminIcon } from "../ui/AdminIcon";
-import { AdminButton, PaymentBadge } from "../ui/AdminUI";
+import { AdminButton, PaymentBadge, PickerInput } from "../ui/AdminUI";
 import { Drawer } from "../ui/Drawer";
 import { toast } from "../ui/Toaster";
 import { withMemberLinkConfirm } from "./confirm-member-link";
@@ -69,7 +69,7 @@ function PaymentDrawer({ sessionId, startsAt, finished, ref }: { sessionId: stri
   const save = () =>
     target &&
     start(async () => {
-      const input = { amount: Number(amount || 0), payment, via, ...(guest ? { name, phone } : {}), ...(target.needsKuyUsername ? { kuyUsername } : {}), ...(target.kuyImport ? { paidOn } : {}) };
+      const input = { amount: Number(amount || 0), payment, via, ...(guest ? { name, phone } : {}), kuyUsername, ...(target.kuyImport ? { paidOn } : {}) };
       // Tidak ditautkan → tetap tamu, pembayaran tetap disimpan.
       const r = await withMemberLinkConfirm(
         (linkMember) => updateParticipantPayment(sessionId, target.id, { ...input, linkMember }),
@@ -152,7 +152,7 @@ function PaymentDrawer({ sessionId, startsAt, finished, ref }: { sessionId: stri
         {target?.kuyImport && (
           <label className={styles.field}>
             <span className={styles.label}>Tanggal bayar (opsional)</span>
-            <input className={styles.input} type="date" value={paidOn} max={todayWib()} onChange={(e) => setPaidOn(e.target.value)} />
+            <PickerInput type="date" className={styles.input} value={paidOn} max={todayWib()} onChange={(e) => setPaidOn(e.target.value)} />
             {doubleWarning ? (
               <span className={styles.error} role="alert">{doubleWarning}</span>
             ) : (

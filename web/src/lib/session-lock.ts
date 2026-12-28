@@ -44,10 +44,13 @@ export function participantsLockReason({ startsAt, status, endedAt, scoredMatche
   return null;
 }
 
+/** Baris impor Kuyy / tambahan admin di daftar peserta (id = memberId berarti booking tanpa baris peserta). */
+export const isListRow = (p: { id: string; memberId: string | null; source: string; kuyImport: boolean }) => p.kuyImport || (p.source === "admin" && p.id !== p.memberId);
+
 /**
  * Boleh hapus satu peserta? Sebelum / selama activity: selama belum check-in dan belum masuk line-up
  * atau skor (pertandingan yang memuatnya ikut terhapus). Setelah activity selesai hanya impor Kuyy &
- * tambahan admin (`listRow`, mis. dobel salah input) — booking website sudah jadi catatan activity.
+ * tambahan admin (`listRow`, lihat isListRow; mis. dobel salah input) — booking website sudah jadi catatan activity.
  */
 export function participantRemoveLock({ trip, checkedIn, inMatch, finished, listRow }: { trip: boolean; checkedIn: boolean; inMatch: boolean; finished: boolean; listRow: boolean }): string | null {
   if (trip) return "Pembeli paket trip — batalkan paketnya di Peserta & pembayaran trip.";

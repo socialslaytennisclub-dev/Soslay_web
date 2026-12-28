@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { formatRupiahPlain } from "@/lib/admin-labels";
+import { KUYY_FULL_TRANSFER_FROM } from "@/lib/kuy-participant";
 import { accountBalances } from "@/lib/finance/reports";
 import type { FinAccount, FinCategory, FinTx, FinanceData } from "@/lib/finance/types";
 import { selectableCategory } from "@/lib/finance/views";
@@ -28,8 +29,6 @@ type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError && { isError }) });
 const rp = (v: number) => (v < 0 ? `−${formatRupiahPlain(-v)}` : formatRupiahPlain(v));
 const KEUANGAN_LINK = `Buka di admin: ${PUBLIC_SITE_URL}/admin/keuangan/transaksi`;
-/** Penarikan Kuyy sejak tanggal ini selalu dicatat sebagai transfer penuh (keputusan admin, 16 Des 2026). */
-const FULL_TRANSFER_FROM = "2026-12-01";
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 // ── Memuat data & akses ───────────────────────────────────────────────────────
@@ -413,10 +412,10 @@ export const FINANCE_TOOLS = [
 
       const gross = args.amount + args.fee; // jumlah yang keluar dari Kuyy
       const kuyyBalance = balanceOn(data, kuyy.id, args.date);
-      // Sejak FULL_TRANSFER_FROM: selalu transfer penuh. Tiket bisa ditarik sebelum activity-nya jalan, padahal
+      // Sejak KUYY_FULL_TRANSFER_FROM: selalu transfer penuh. Tiket bisa ditarik sebelum activity-nya jalan, padahal
       // pemasukannya baru masuk Saldo Kuyy saat activity selesai → Saldo Kuyy boleh minus sementara (bukan pemasukan
       // baru, supaya tidak dobel). Sebelum tanggal itu: sisa di luar Saldo Kuyy = tiket sebelum go-live → pemasukan.
-      const fullTransfer = args.mode === "transfer" || (args.mode === "auto" && args.date >= FULL_TRANSFER_FROM);
+      const fullTransfer = args.mode === "transfer" || (args.mode === "auto" && args.date >= KUYY_FULL_TRANSFER_FROM);
       const transferPart = args.mode === "income" ? 0 : fullTransfer ? gross : Math.min(Math.max(kuyyBalance, 0), gross);
       const incomePart = gross - transferPart;
       const negative = transferPart > kuyyBalance;
@@ -441,7 +440,7 @@ export const FINANCE_TOOLS = [
         args.mode !== "auto"
           ? `Mode ${args.mode} (dipilih admin).${minus}`
           : fullTransfer
-            ? `Penarikan sejak ${FULL_TRANSFER_FROM} → seluruhnya transfer Saldo Kuyy → ${bank.name} (pemasukan tiket dicatat saat activity selesai).${minus}`
+            ? `Penarikan sejak ${KUYY_FULL_TRANSFER_FROM} → seluruhnya transfer Saldo Kuyy → ${bank.name} (pemasukan tiket dicatat saat activity selesai).${minus}`
           : transferPart === gross
             ? "Seluruhnya ada di Saldo Kuyy (tiket sudah tercatat sebagai pemasukan) → dicatat sebagai transfer, bukan pemasukan baru."
             : transferPart === 0
