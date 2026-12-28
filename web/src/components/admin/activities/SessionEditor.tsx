@@ -10,9 +10,10 @@ import { cx } from "@/lib/cx";
 import { TRIP_PLACEHOLDER, TRIP_TYPE } from "@/lib/trips";
 import { shrinkImage } from "@/lib/image-resize";
 import { SESSION_DESCRIPTION_MAX } from "@/lib/session-limits";
+import { incomeCorrectionNote } from "@/lib/kuy-participant";
 import { isSessionEnded, participantRemoveLock, participantsLockReason } from "@/lib/session-lock";
 import { memberInviteWaLink } from "@/lib/wa-invite";
-import { clearParticipants, removeParticipants } from "@/server/admin/actions/play";
+import { clearParticipants, participantIncome, removeParticipants } from "@/server/admin/actions/play";
 import { deleteSession, deleteSessionMistake, discardSessionUploads, saveSession, setCheckIn, uploadSessionCover, type SessionInput } from "@/server/admin/actions/sessions";
 import { hasTargetTotal, scoreTarget, usesLineup } from "@/lib/americano";
 import { effectivePodiumBonus, LEGACY_PODIUM_BONUS } from "@/lib/standings";
@@ -349,7 +350,7 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
   // ── Hapus peserta & absensi (terkunci begitu aktivitas sudah dikerjakan) ──
   const [confirm, confirmDialog] = useConfirm();
   const [crop, cropDialog] = useImageCrop();
-  const [editPayment, paymentDrawer] = useParticipantPayment(session.id, session.displayStatus === "completed");
+  const [editPayment, paymentDrawer] = useParticipantPayment(session.id, session.startsAt, session.displayStatus === "completed");
   const [removing, setRemoving] = useState<string | null>(null);
   const checkedInCount = session.participants.filter(isCheckedIn).length;
   const lockBase = {
@@ -362,14 +363,14 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
   const fromKuy = session.participants.filter((p) => p.id !== p.memberId && p.source !== "trip");
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  // Hapus per peserta: belum check-in & belum masuk line-up / skor; setelah selesai hanya tambahan admin.
+  // Hapus per peserta: belum check-in & belum masuk line-up / skor; setelah selesai hanya impor Kuyy & tambahan admin.
   const inMatch = useMemo(() => new Set(session.matches.flatMap((m) => [...m.a, ...m.b])), [session.matches]);
   // Status selesai dihitung server saat halaman dimuat (diakhiri / ditutup otomatis) — tidak memakai jam
   // browser saat render, supaya hasil server & browser sama. Server tetap mengecek ulang saat menghapus.
   const finished = session.displayStatus === "completed";
-  // Baris booking (id = memberId) bukan baris daftar peserta tambahan admin.
+  // Baris booking (id = memberId) bukan baris daftar peserta.
   const removeLock = (p: SessionParticipant) =>
-    participantRemoveLock({ trip: p.source === "trip", checkedIn: isCheckedIn(p), inMatch: inMatch.has(p.id), finished, adminRow: p.source === "admin" && p.id !== p.memberId });
+    participantRemoveLock({ trip: p.source === "trip", checkedIn: isCheckedIn(p), inMatch: inMatch.has(p.id), finished, listRow: p.kuyImport || (p.source === "admin" && p.id !== p.memberId) });
   const toggleSelected = (id: string) =>
     setSelected((prev) => {
       const next = new Set(prev);
@@ -383,6 +384,9 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
     if (!list.length) return;
     const games = session.matches.filter((m) => [...m.a, ...m.b].some((id) => list.some((p) => p.id === id))).length;
     const single = list.length === 1 ? list[0] : null;
+    const res = await participantIncome(session.id, list.map((p) => p.id));
+    if (!res.ok) return toast.error(res.error);
+    const income = res.income.map((i) => ({ ...i, name: list.find((p) => p.id === i.id)!.name }));
     const ok = await confirm({
       title: single ? `Hapus ${single.name} dari sesi?` : `Hapus ${list.length} peserta dari sesi?`,
       body: (
@@ -399,6 +403,9 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
               <strong>{games} match line-up</strong> yang memuat {single ? single.name.split(" ")[0] : "peserta ini"} ikut terhapus — generate ulang line-up setelahnya.
             </p>
           )}
+          {income.map((i) => (
+            <p key={i.id}>{incomeCorrectionNote(i.name, i.amount)}</p>
+          ))}
           <p>Tindakan ini tidak bisa dibatalkan.</p>
         </>
       ),

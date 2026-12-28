@@ -1,5 +1,7 @@
 import "server-only";
 import { DEFAULT_TARGET_POINTS } from "@/lib/americano";
+import { todayWib } from "@/lib/finance/format";
+import { isKuyImport, needsKuyUsername } from "@/lib/kuy-participant";
 import { currentRoundOf } from "@/lib/rounds";
 import { DEFAULT_PODIUM_BONUS, toPodiumBonus } from "@/lib/standings";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -62,6 +64,7 @@ type RosterRow = {
   payment_status: "paid" | "pending";
   payment_channel: "kuy" | "manual";
   is_kuy_import: boolean;
+  paid_at: string | null;
 };
 type HostRow = { member_id: string; role: "host" | "photographer" };
 type MatchRow = { id: string; round_no: number; court_no: number; a1: string; a2: string; b1: string; b2: string; score_a: number | null; score_b: number | null };
@@ -77,7 +80,8 @@ export type SessionPlayData = {
 
 export const NO_PHOTOS: SessionPhotos = { albumUrl: "", coverPath: null, count: null, postedAt: null };
 
-export async function loadSessionPlay(session: DataSession, live: boolean): Promise<SessionPlayData> {
+/** `bookingSources`: member → asal booking-nya di sesi ini (membedakan impor Kuyy lama dari salinan booking website). */
+export async function loadSessionPlay(session: DataSession, live: boolean, bookingSources: Map<string, string | undefined>): Promise<SessionPlayData> {
   if (!live) {
     return { play: { ...DEFAULT_PLAY, matchFormat: session.typeSlug === "match-day" ? "americano" : "none" }, roster: null, hosts: [], matches: [], photos: NO_PHOTOS };
   }
@@ -91,7 +95,7 @@ export async function loadSessionPlay(session: DataSession, live: boolean): Prom
       .single<PlayRow>(),
     supabase
       .from("session_participants")
-      .select("id, member_id, full_name, kuy_username, ghost_id, phone, tennis_level, kuy_reg_no, checked_in_at, source, amount, payment_status, payment_channel, is_kuy_import")
+      .select("id, member_id, full_name, kuy_username, ghost_id, phone, tennis_level, kuy_reg_no, checked_in_at, source, amount, payment_status, payment_channel, is_kuy_import, paid_at")
       .eq("session_id", id)
       .returns<RosterRow[]>(),
     supabase.from("session_hosts").select("member_id, role").eq("session_id", id).returns<HostRow[]>(),
@@ -138,23 +142,31 @@ export async function loadSessionPlay(session: DataSession, live: boolean): Prom
     roster: roster.data?.length
       ? [...roster.data]
           .sort((a, b) => byRegNo(a.kuy_reg_no, b.kuy_reg_no))
-          .map((r) => ({
-            id: r.id,
-            memberId: r.member_id,
-            name: (r.member_id && profiles.get(r.member_id)?.fullName) || r.full_name,
-            kuyId: r.member_id ? (profiles.get(r.member_id)?.kuyId ?? "") : (r.kuy_username ?? ""),
-            memberCode: r.member_id ? (profiles.get(r.member_id)?.memberCode ?? "") : "",
-            ghostActivities: !r.member_id && r.ghost_id ? (ghostCounts.get(r.ghost_id) ?? 1) : null,
-            phone: r.phone ?? "",
-            level: r.tennis_level,
-            payment: r.payment_status,
-            // Pembayaran bisa diubah admin: baris file Kuyy & tambahan admin.
-            editablePayment: r.is_kuy_import || r.source === "admin" ? { amount: r.amount, via: r.payment_channel } : null,
-            status: r.checked_in_at ? "attended" : "registered",
-            source: r.source,
-            checkedIn: Boolean(r.checked_in_at),
-            guests: 0,
-          }))
+          .map((r) => {
+            const kind = { source: r.source, kuyUsername: r.kuy_username, regNo: r.kuy_reg_no, bookingSource: (r.member_id && bookingSources.get(r.member_id)) || null };
+            const missingUsername = needsKuyUsername(kind);
+            return {
+              id: r.id,
+              memberId: r.member_id,
+              name: (r.member_id && profiles.get(r.member_id)?.fullName) || r.full_name,
+              kuyId: r.member_id ? (profiles.get(r.member_id)?.kuyId ?? "") : (r.kuy_username ?? ""),
+              memberCode: r.member_id ? (profiles.get(r.member_id)?.memberCode ?? "") : "",
+              ghostActivities: !r.member_id && r.ghost_id ? (ghostCounts.get(r.ghost_id) ?? 1) : null,
+              phone: r.phone ?? "",
+              level: r.tennis_level,
+              payment: r.payment_status,
+              regNo: r.kuy_reg_no,
+              kuyImport: isKuyImport(kind),
+              needsKuyUsername: missingUsername,
+              paidOn: r.paid_at ? todayWib(new Date(r.paid_at)) : "",
+              // Pembayaran bisa diubah admin: baris file Kuyy & tambahan admin.
+              editablePayment: r.is_kuy_import || missingUsername || r.source === "admin" ? { amount: r.amount, via: r.payment_channel } : null,
+              status: r.checked_in_at ? "attended" : "registered",
+              source: r.source,
+              checkedIn: Boolean(r.checked_in_at),
+              guests: 0,
+            };
+          })
       : null,
     hosts: (hosts.data ?? []).map((h) => ({ memberId: h.member_id, name: profiles.get(h.member_id)?.fullName ?? "Member", code: profiles.get(h.member_id)?.memberCode ?? "", role: h.role ?? "host" })),
     photos: p

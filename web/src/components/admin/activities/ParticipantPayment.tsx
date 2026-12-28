@@ -5,7 +5,8 @@ import { useImperativeHandle, useRef, useState, useTransition, type ReactNode, t
 import { useDialog } from "@/hooks/useDialog";
 import { formatRupiahPlain, PARTICIPANT_SOURCE_LABEL, PAYMENT_CHANNEL_LABEL, PAYMENT_LABEL } from "@/lib/admin-labels";
 import { changedPhoneError, samePhone } from "@/lib/wa-invite";
-import { amountDigits, amountDisplay } from "@/lib/finance/format";
+import { amountDigits, amountDisplay, todayWib } from "@/lib/finance/format";
+import { doubleIncomeWarning } from "@/lib/kuy-participant";
 import { updateParticipantPayment } from "@/server/admin/actions/play";
 import type { SessionParticipant } from "@/server/admin/types";
 import { SingleChips } from "../ui/AdminForm";
@@ -32,7 +33,7 @@ type PaymentDrawerHandle = { open: (p: SessionParticipant) => void };
  * supaya mengetik nominal tidak merender ulang seluruh halaman. Nominal peserta lunas masuk Keuangan begitu
  * activity selesai; perubahan sesudahnya dicatat sebagai koreksi.
  */
-function PaymentDrawer({ sessionId, finished, ref }: { sessionId: string; finished: boolean; ref: Ref<PaymentDrawerHandle> }) {
+function PaymentDrawer({ sessionId, startsAt, finished, ref }: { sessionId: string; startsAt: string; finished: boolean; ref: Ref<PaymentDrawerHandle> }) {
   const dialog = useDialog();
   const router = useRouter();
   const [target, setTarget] = useState<SessionParticipant | null>(null);
@@ -41,6 +42,8 @@ function PaymentDrawer({ sessionId, finished, ref }: { sessionId: string; finish
   const [via, setVia] = useState<Via>("kuy");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [kuyUsername, setKuyUsername] = useState("");
+  const [paidOn, setPaidOn] = useState("");
   const [saving, start] = useTransition();
   const openDialog = dialog.open;
 
@@ -55,6 +58,8 @@ function PaymentDrawer({ sessionId, finished, ref }: { sessionId: string; finish
         setVia(p.editablePayment.via);
         setName(p.name);
         setPhone(p.phone);
+        setKuyUsername("");
+        setPaidOn(p.paidOn);
         openDialog();
       },
     }),
@@ -64,7 +69,7 @@ function PaymentDrawer({ sessionId, finished, ref }: { sessionId: string; finish
   const save = () =>
     target &&
     start(async () => {
-      const input = { amount: Number(amount || 0), payment, via, ...(guest ? { name, phone } : {}) };
+      const input = { amount: Number(amount || 0), payment, via, ...(guest ? { name, phone } : {}), ...(target.needsKuyUsername ? { kuyUsername } : {}), ...(target.kuyImport ? { paidOn } : {}) };
       // Tidak ditautkan → tetap tamu, pembayaran tetap disimpan.
       const r = await withMemberLinkConfirm(
         (linkMember) => updateParticipantPayment(sessionId, target.id, { ...input, linkMember }),
@@ -80,8 +85,15 @@ function PaymentDrawer({ sessionId, finished, ref }: { sessionId: string; finish
   // Tamu (belum member) → nama & nomor HP ikut bisa diubah; member → hanya pembayaran (data dari profil).
   const guest = target !== null && !target.memberId;
   const phoneError = guest ? changedPhoneError(phone, target.phone) : null;
+  const dateChanged = Boolean(target && paidOn && paidOn !== target.paidOn);
+  const doubleWarning =
+    target && (target.needsKuyUsername || dateChanged)
+      ? doubleIncomeWarning({ paidOn, amount: Number(amount || 0), payment, via, activityDate: todayWib(new Date(startsAt)) })
+      : null;
   const unchanged =
     target?.editablePayment != null &&
+    !target.needsKuyUsername &&
+    !dateChanged &&
     Number(amount || 0) === target.editablePayment.amount &&
     payment === target.payment &&
     via === target.editablePayment.via &&
@@ -97,7 +109,7 @@ function PaymentDrawer({ sessionId, finished, ref }: { sessionId: string; finish
       footer={
         <>
           <AdminButton onClick={dialog.close}>Batal</AdminButton>
-          <AdminButton variant="primary" icon="check-bold" onClick={save} disabled={saving || unchanged || Boolean(phoneError) || (guest && !name.trim())}>
+          <AdminButton variant="primary" icon="check-bold" onClick={save} disabled={saving || unchanged || Boolean(phoneError) || (guest && !name.trim()) || Boolean(target?.needsKuyUsername && !kuyUsername.trim())}>
             {saving ? "Menyimpan…" : "Simpan"}
           </AdminButton>
         </>
@@ -121,6 +133,13 @@ function PaymentDrawer({ sessionId, finished, ref }: { sessionId: string; finish
             </label>
           </>
         )}
+        {target?.needsKuyUsername && (
+          <label className={styles.field}>
+            <span className={styles.label}>Username Kuyy *</span>
+            <input className={styles.input} value={kuyUsername} onChange={(e) => setKuyUsername(e.target.value)} autoComplete="off" />
+            <span className={styles.muted}>Masih kosong dari impor lama, jadi pembayarannya belum masuk Keuangan. Isi sesuai kolom Username di file Kuyy.</span>
+          </label>
+        )}
         <label className={styles.field}>
           <span className={styles.label}>Nominal</span>
           <span className={styles.affix}>
@@ -130,6 +149,17 @@ function PaymentDrawer({ sessionId, finished, ref }: { sessionId: string; finish
         </label>
         <SingleChips label="Status bayar" options={PAYMENT_OPTIONS} value={payment} onChange={setPayment} />
         <SingleChips label="Via" options={VIA_OPTIONS} value={via} onChange={setVia} />
+        {target?.kuyImport && (
+          <label className={styles.field}>
+            <span className={styles.label}>Tanggal bayar (opsional)</span>
+            <input className={styles.input} type="date" value={paidOn} max={todayWib()} onChange={(e) => setPaidOn(e.target.value)} />
+            {doubleWarning ? (
+              <span className={styles.error} role="alert">{doubleWarning}</span>
+            ) : (
+              <span className={styles.muted}>Kolom Join date di file Kuyy. Hanya catatan: Keuangan memakai tanggal activity.</span>
+            )}
+          </label>
+        )}
         <p className={styles.muted}>
           <AdminIcon name="hand-coins" size={12} />{" "}
           Masuk Keuangan sebagai Tiket activity ke {via === "kuy" ? "Saldo Kuyy" : "akun bayar manual (bawaan: Bank BCA, atur di Pengaturan Keuangan)"}
@@ -141,9 +171,9 @@ function PaymentDrawer({ sessionId, finished, ref }: { sessionId: string; finish
 }
 
 /** Pola sama dengan useConfirm: `[edit(peserta), drawer]`. */
-export function useParticipantPayment(sessionId: string, finished: boolean): [(p: SessionParticipant) => void, ReactNode] {
+export function useParticipantPayment(sessionId: string, startsAt: string, finished: boolean): [(p: SessionParticipant) => void, ReactNode] {
   const ref = useRef<PaymentDrawerHandle>(null);
-  return [(p) => ref.current?.open(p), <PaymentDrawer key="payment-drawer" ref={ref} sessionId={sessionId} finished={finished} />];
+  return [(p) => ref.current?.open(p), <PaymentDrawer key="payment-drawer" ref={ref} sessionId={sessionId} startsAt={startsAt} finished={finished} />];
 }
 
 /** Sel "Bayar": badge status + nominal (peserta file Kuyy & tambahan admin). Diubah lewat menu ⋮ → Ubah pembayaran. */
@@ -153,6 +183,7 @@ export function PaymentCell({ participant: p }: { participant: SessionParticipan
     <span className={styles.paymentCell}>
       <PaymentBadge status={p.payment} />
       <span>{formatRupiahPlain(p.editablePayment.amount)}</span>
+      {p.needsKuyUsername && <span className={styles.muted}>Username Kuyy kosong, belum masuk Keuangan</span>}
     </span>
   );
 }

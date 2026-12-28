@@ -46,13 +46,13 @@ export function participantsLockReason({ startsAt, status, endedAt, scoredMatche
 
 /**
  * Boleh hapus satu peserta? Sebelum / selama activity: selama belum check-in dan belum masuk line-up
- * atau skor (pertandingan yang memuatnya ikut terhapus). Setelah activity selesai hanya baris tambahan
- * admin di daftar peserta (mis. dobel salah input) — impor Kuyy & booking sudah jadi catatan activity.
+ * atau skor (pertandingan yang memuatnya ikut terhapus). Setelah activity selesai hanya impor Kuyy &
+ * tambahan admin (`listRow`, mis. dobel salah input) — booking website sudah jadi catatan activity.
  */
-export function participantRemoveLock({ trip, checkedIn, inMatch, finished, adminRow }: { trip: boolean; checkedIn: boolean; inMatch: boolean; finished: boolean; adminRow: boolean }): string | null {
+export function participantRemoveLock({ trip, checkedIn, inMatch, finished, listRow }: { trip: boolean; checkedIn: boolean; inMatch: boolean; finished: boolean; listRow: boolean }): string | null {
   if (trip) return "Pembeli paket trip — batalkan paketnya di Peserta & pembayaran trip.";
   if (checkedIn) return "Sudah check-in — batalkan check-in dulu sebelum menghapus.";
-  if (inMatch) return "Sudah masuk line-up / skor — atur ulang line-up dulu sebelum menghapus.";
-  if (finished && !adminRow) return "Activity sudah selesai — hanya peserta tambahan admin yang belum check-in yang bisa dihapus.";
+  if (finished && !listRow) return "Activity sudah selesai — hanya peserta impor Kuyy & tambahan admin yang belum check-in yang bisa dihapus.";
+  if (inMatch) return finished ? "Namanya masih ada di line-up / skor — ganti dulu lewat Koreksi hasil sebelum menghapus." : "Sudah masuk line-up / skor — atur ulang line-up dulu sebelum menghapus.";
   return null;
 }

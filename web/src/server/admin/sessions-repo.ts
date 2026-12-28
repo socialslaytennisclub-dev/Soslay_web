@@ -198,6 +198,10 @@ export async function getSession(id: string): Promise<SessionDetail | null> {
         source,
         // Demo: peserta "Kuy" & tambahan admin (via Manual) memakai harga sesi — supaya form ubah pembayaran bisa dicoba.
         editablePayment: source === "kuy" ? { amount: s.price, via: "kuy" } : source === "admin" ? { amount: s.price, via: "manual" } : null,
+        regNo: null,
+        kuyImport: false,
+        needsKuyUsername: false,
+        paidOn: "",
         checkedIn: b.checkedIn ?? b.status === "attended",
         guests: b.guests ?? (i % 9 === 3 ? 1 : 0),
       };
@@ -205,7 +209,7 @@ export async function getSession(id: string): Promise<SessionDetail | null> {
   const finished = isFinished(s, new Date());
   const client = d.live ? await createSupabaseServerClient() : null;
   const [{ play, roster, hosts, matches, photos }, ratedAll, reviewRows, kudosRows, kudosTop, webPayments] = await Promise.all([
-    loadSessionPlay(s, d.live),
+    loadSessionPlay(s, d.live, new Map(d.bookingsOfSession(id).map((b) => [b.memberId, b.source]))),
     // Penilaian level oleh host (beta): rata-rata NTRP per member → bobot acak line-up. Dimuat paralel;
     // dipakai hanya untuk format ber-line-up (dicek di bawah).
     client ? client.rpc("session_player_levels", { p_session: s.id }).then(({ data }) => ratedLevelMap(data)) : new Map<string, number>(),

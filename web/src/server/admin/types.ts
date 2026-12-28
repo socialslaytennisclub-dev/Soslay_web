@@ -273,6 +273,14 @@ export type SessionParticipant = {
    * null = pembayarannya tidak diubah di sini (booking website, peserta paket trip).
    */
   editablePayment: { amount: number; via: "kuy" | "manual" } | null;
+  /** Nomor registrasi di daftar peserta ("U3", "ADM-…"); null = booking tanpa baris peserta. */
+  regNo: string | null;
+  /** Baris dari file Kuyy (lib/kuy-participant), termasuk impor lama tanpa username. */
+  kuyImport: boolean;
+  /** Impor Kuyy lama yang username Kuyy-nya kosong: belum dihitung Keuangan, username wajib diisi saat pembayarannya diubah. */
+  needsKuyUsername: boolean;
+  /** Tanggal bayar impor Kuyy (YYYY-MM-DD, WIB); "" = tidak tercatat. */
+  paidOn: string;
   status: BookingStatus;
   source: "website" | "kuy" | "admin" | "trip";
   checkedIn: boolean;
@@ -412,6 +420,8 @@ export type KuyImportPreviewRow = {
   invite: "whatsapp" | "none" | null;
   /** Belum member tapi sudah tercatat sebagai ghost dari aktivitas sebelumnya (jumlah aktivitasnya). */
   ghost: { activities: number } | null;
+  /** Peringatan sebelum disimpan (username kosong, mungkin dobel) — admin tetap boleh lanjut. */
+  warnings: string[];
 };
 
 export type KuyImportPreview = { fileName: string; fileSize: number; eventTitle: string; rows: KuyImportPreviewRow[] };
