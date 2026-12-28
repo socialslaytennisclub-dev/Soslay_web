@@ -17,13 +17,14 @@ type RosterRow = {
 };
 
 /**
- * Baris dari file Kuyy, termasuk impor lama yang username Kuyy-nya kosong. Salinan booking website di daftar
- * peserta ("B-…", dulu "B1" dengan source bawaan "kuy") bukan impor Kuyy: bayarnya lewat booking itu.
+ * Baris dari file Kuyy, termasuk impor lama yang username Kuyy-nya kosong. Salinan booking di daftar peserta
+ * ("B-…"; dulu "B1", "B2" dengan source bawaan "kuy") bukan impor Kuyy: bayarnya lewat booking itu.
  */
 export function isKuyImport({ source, kuyUsername, regNo, bookingSource }: RosterRow): boolean {
   if (source !== "kuy") return false;
   if (kuyUsername) return true;
-  return !regNo?.startsWith("B-") && (bookingSource ?? "kuy") === "kuy";
+  const copied = /^B-/.test(regNo ?? "") || (/^B\d+$/.test(regNo ?? "") && (bookingSource ?? "kuy") !== "kuy");
+  return !copied;
 }
 
 /** Impor Kuyy lama tanpa username: belum dihitung Keuangan sampai username-nya diisi. */

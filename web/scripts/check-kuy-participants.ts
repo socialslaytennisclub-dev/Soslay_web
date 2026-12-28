@@ -17,6 +17,7 @@ check(isKuyImport(row) && needsKuyUsername(row), "impor lama tamu tanpa username
 check(needsKuyUsername({ ...row, bookingSource: "kuy" }), "impor lama member (booking dari Kuyy)");
 check(!isKuyImport({ ...row, regNo: "B-123", bookingSource: "kuy" }), "salinan booking (B-…) bukan impor Kuyy");
 check(!isKuyImport({ ...row, regNo: "B1", bookingSource: "website" }), "salinan booking website lama (B1) bukan impor Kuyy");
+check(needsKuyUsername({ ...row, bookingSource: "website" }), "nomor Kuyy (U3) tetap impor Kuyy walau member itu juga booking di website");
 check(!isKuyImport({ ...row, source: "website" }) && !isKuyImport({ ...row, source: "admin" }) && !isKuyImport({ ...row, source: "trip" }), "website / admin / trip bukan impor Kuyy");
 check(!needsKuyUsername({ ...row, kuyUsername: "budi" }), "username sudah ada tidak diminta lagi");
 

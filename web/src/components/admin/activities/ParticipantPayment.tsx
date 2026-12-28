@@ -156,7 +156,7 @@ function PaymentDrawer({ sessionId, startsAt, finished, ref }: { sessionId: stri
             {doubleWarning ? (
               <span className={styles.error} role="alert">{doubleWarning}</span>
             ) : (
-              <span className={styles.muted}>Kolom Join date di file Kuyy. Hanya catatan: Keuangan memakai tanggal activity.</span>
+              <span className={styles.muted}>Kolom Join date di file Kuyy. Hanya catatan: Keuangan memakai tanggal activity.{target.paidOn && " Tanggal yang sudah tersimpan bisa diganti, tidak bisa dikosongkan."}</span>
             )}
           </label>
         )}

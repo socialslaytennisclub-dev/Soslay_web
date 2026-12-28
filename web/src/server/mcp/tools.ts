@@ -99,7 +99,7 @@ const previewLine = (r: PreviewRow) =>
   `- ${r.member?.name ?? r.name}: ${r.skipReason ? `DILEWATI (${r.skipReason})` : r.member ? `member ${r.member.code} (cocok via ${r.member.by})` : r.ghost ? `belum daftar, ghost lama (${r.ghost.activities} aktivitas)` : "belum daftar, ghost baru"}${r.existing && !r.skipReason ? " · sudah tercatat di sesi" : ""}${r.warnings.map((w) => `\n  Peringatan: ${w}`).join("")}`;
 /** Baris ringkas jumlah peringatan; [] bila tidak ada. */
 const warningCount = (rows: PreviewRow[]) => {
-  const n = rows.filter((r) => r.warnings.length).length;
+  const n = rows.filter((r) => r.warnings.length && !r.existing).length;
   return n ? [`${n} peserta punya peringatan: tunjukkan ke admin sebelum menyimpan (tetap boleh dilanjutkan).`] : [];
 };
 
@@ -552,7 +552,7 @@ export const TOOLS = [
       if (locked.length) return text(`Tidak ada yang dihapus — peserta ini tidak bisa dihapus:\n${locked.join("\n")}`, true);
       const head = `Activity: ${s.title}\n${adminLink(s.id)}`;
       const names = res.picked.map((p) => `- ${p.name}${p.memberCode ? ` (${p.memberCode})` : ""}`);
-      const recorded = await participantIncome(s.id, res.picked.map((p) => p.id));
+      const recorded = s.displayStatus === "completed" ? await participantIncome(res.picked.map((p) => p.id)) : { ok: true as const, income: [] };
       if (!recorded.ok) return text(recorded.error, true);
       const notes = recorded.income.map((i) => incomeCorrectionNote(res.picked.find((p) => p.id === i.id)!.name, i.amount));
       if (!args.confirm) return text([head, `Akan dihapus (${names.length}):`, ...names, ...notes, "", "Belum dihapus. Tunjukkan ke admin; setelah setuju panggil lagi dengan confirm true."].join("\n"));

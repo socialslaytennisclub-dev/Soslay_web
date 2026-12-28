@@ -218,7 +218,7 @@ async function previewRows(sessionId: string | null, fileName: string, fileSize:
       .filter((r) => !r.skipReason)
       .map((r) => {
         const member = members.get(r.regNo);
-        return { regNo: r.regNo, username: r.username, names: [r.name, member?.name], memberId: member?.id, ghostId: ghosts.get(r.regNo)?.id, phone: r.phone, email: r.email };
+        return { regNo: r.regNo, username: r.username || (existing.usernames.get(r.regNo) ?? ""), names: [r.name, member?.name], memberId: member?.id, ghostId: ghosts.get(r.regNo)?.id, phone: r.phone, email: r.email };
       }),
     [...existing.people, ...booked],
   );
@@ -586,6 +586,10 @@ export async function removeParticipants(sessionId: string, participants: { id: 
     const lock = participantRemoveLock({ trip: c.trip, checkedIn: c.checkedIn, inMatch: inMatch.has(c.id), finished: state.finished, listRow: c.listRow });
     if (lock) return { ok: false, error: `${c.label}${lock}` };
   }
+  // Activity selesai: booking Kuyy ikut dihapus bersama barisnya → uang yang tercatat lewat booking itu tidak boleh tertinggal.
+  const kuyMembers = state.finished ? rows!.flatMap((r) => (r.member_id && kuyIds.has(r.id as string) ? [r.member_id as string] : [])) : [];
+  const recorded = await bookingIncomeError(sessionId, kuyMembers, ["kuy", "admin"]);
+  if (recorded) return { ok: false, error: recorded };
   const names: string[] = [];
 
   if (rows!.length) {
@@ -593,7 +597,7 @@ export async function removeParticipants(sessionId: string, participants: { id: 
     if (error) return { ok: false, error: `Gagal menghapus: ${error.message}` };
     const memberIds = await withoutTripBuyers(supabase, sessionId, rows!.map((r) => r.member_id as string | null));
     // Activity selesai: baris Kuyy dobel dihapus tanpa menyentuh booking website milik member itu.
-    const webMembers = state.finished ? memberIds.filter((id) => !rows!.some((r) => r.member_id === id && kuyIds.has(r.id as string))) : memberIds;
+    const webMembers = memberIds.filter((id) => !kuyMembers.includes(id));
     if (memberIds.length) {
       // Booking hasil impor / tambahan admin dihapus; booking yang dibuat member sendiri di website
       // dibatalkan — keduanya supaya sesi hilang dari My Activities member itu.
@@ -623,15 +627,28 @@ export async function removeParticipants(sessionId: string, participants: { id: 
   return { ok: true, message: names.length === 1 ? `${names[0]} dihapus dari peserta sesi.` : `${names.length} peserta dihapus dari sesi.` };
 }
 
-/** Booking member ini di sesi masih punya pemasukan "Tandai Lunas"? null bila gagal dibaca (service role, lihat participantIncome). */
-async function bookingIncomeRecorded(sessionId: string, memberId: string): Promise<boolean | null> {
-  const admin = createSupabaseAdminClient();
-  if (!admin) return null;
-  const { data: booking, error } = await admin.from("bookings").select("id").eq("session_id", sessionId).eq("member_id", memberId).maybeSingle();
+/** Pemasukan bersih otomatis per sumber ("sp:<peserta>" / "bk:<booking>"); null bila gagal dibaca (service role, lihat participantIncome). */
+async function recordedIncome(refs: string[]): Promise<Map<string, number> | null> {
+  if (!refs.length) return new Map();
+  const { data, error } =
+    (await createSupabaseAdminClient()?.from("finance_transactions").select("source_ref, amount").in("source", ["kuyy_import", "ticket_manual_paid"]).in("source_ref", refs).is("deleted_at", null)) ?? { data: null, error: true };
   if (error) return null;
-  if (!booking) return false;
-  const { data, error: txError } = await admin.from("finance_transactions").select("amount").eq("source", "ticket_manual_paid").eq("source_ref", `bk:${booking.id}`).is("deleted_at", null);
-  return txError ? null : data.reduce((sum, t) => sum + Number(t.amount), 0) > 0;
+  const net = new Map<string, number>();
+  for (const t of data ?? []) net.set(t.source_ref as string, (net.get(t.source_ref as string) ?? 0) + Number(t.amount));
+  return net;
+}
+
+/**
+ * Alasan pembayaran member ini sudah tercatat lewat booking-nya ("Tandai Lunas" / bukti transfer website), bukan
+ * lewat baris peserta; null = belum. `sources` membatasi asal booking yang dicek.
+ */
+async function bookingIncomeError(sessionId: string, memberIds: string[], sources = ["website", "kuy", "admin"]): Promise<string | null> {
+  if (!memberIds.length) return null;
+  const supabase = await createSupabaseServerClient();
+  const { data: bookings, error } = await supabase.from("bookings").select("id").eq("session_id", sessionId).in("member_id", memberIds).in("source", sources);
+  const net = error ? null : await recordedIncome(bookings.map((b) => `bk:${b.id}`));
+  if (!net) return "Gagal membaca pemasukan peserta di Keuangan — coba lagi.";
+  return [...net.values()].some((v) => v > 0) ? "Pembayaran peserta ini sudah tercatat di Keuangan lewat booking-nya, jadi tidak diubah dari sini supaya tidak dobel atau tertinggal." : null;
 }
 
 export type ParticipantIncome = { id: string; amount: number };
@@ -641,23 +658,12 @@ export type ParticipantIncome = { id: string; amount: number };
  * karena menghapusnya menambah koreksi minus sebesar itu. Dibaca lewat service role: staf Activities belum
  * tentu punya izin Keuangan, dan RLS akan membuatnya terlihat seperti tanpa pemasukan.
  */
-export async function participantIncome(sessionId: string, participantIds: string[]): Promise<{ ok: true; income: ParticipantIncome[] } | { ok: false; error: string }> {
+export async function participantIncome(participantIds: string[]): Promise<{ ok: true; income: ParticipantIncome[] } | { ok: false; error: string }> {
   if (!isSupabaseConfigured) return { ok: true, income: [] };
   const auth = await requireEditor("activities");
   if ("error" in auth) return { ok: false, error: auth.error };
-  const admin = createSupabaseAdminClient();
-  const { data, error } = admin
-    ? await admin
-        .from("finance_transactions")
-        .select("source_ref, amount")
-        .eq("activity_session_id", sessionId)
-        .in("source", ["kuyy_import", "ticket_manual_paid"])
-        .in("source_ref", participantIds.map((id) => `sp:${id}`))
-        .is("deleted_at", null)
-    : { data: null, error: true };
-  if (error) return { ok: false, error: "Gagal membaca pemasukan peserta di Keuangan — coba lagi." };
-  const net = new Map<string, number>();
-  for (const t of data ?? []) net.set(t.source_ref as string, (net.get(t.source_ref as string) ?? 0) + Number(t.amount));
+  const net = await recordedIncome(participantIds.map((id) => `sp:${id}`));
+  if (!net) return { ok: false, error: "Gagal membaca pemasukan peserta di Keuangan — coba lagi." };
   return { ok: true, income: participantIds.map((id) => ({ id, amount: net.get(`sp:${id}`) ?? 0 })).filter((i) => i.amount > 0) };
 }
 
@@ -787,12 +793,6 @@ export async function updateParticipantPayment(
   const needsKuyUsername = kuyImport && !row.kuy_username;
   const kuy = kuyPaymentPatch({ kuyImport, needsKuyUsername, paidOn: row.paid_at ? todayWib(new Date(row.paid_at as string)) : "" }, input, todayWib());
   if ("error" in kuy) return { ok: false, error: kuy.error };
-  // Mulai dihitung Keuangan dari baris ini → pastikan uangnya belum tercatat lewat "Tandai Lunas" booking-nya.
-  if (needsKuyUsername && row.member_id) {
-    const recorded = await bookingIncomeRecorded(sessionId, row.member_id as string);
-    if (recorded === null) return { ok: false, error: "Gagal membaca Keuangan — coba lagi." };
-    if (recorded) return { ok: false, error: "Pembayaran peserta ini sudah tercatat di Keuangan lewat Tandai Lunas — tidak dicatat dua kali." };
-  }
 
   // Nama & nomor HP hanya untuk tamu (belum member) — data member mengikuti profilnya.
   const guest = !row.member_id && input.name !== undefined;
@@ -821,6 +821,10 @@ export async function updateParticipantPayment(
   if (member && input.linkMember !== member.id) {
     return confirmLinkResult(member);
   }
+  // Mulai dihitung Keuangan dari baris ini → pastikan uangnya belum tercatat lewat booking member itu.
+  const payer = member?.id ?? (row.member_id as string | null);
+  const recorded = needsKuyUsername && payer ? await bookingIncomeError(sessionId, [payer]) : null;
+  if (recorded) return { ok: false, error: recorded };
   // Nama tidak diubah (beda huruf besar/kecil tetap sama) → tamu ini memang orang yang sama: ghost-nya diklaim &
   // riwayat activity lainnya ikut pindah. Nama diubah → slotnya dipakai orang lain: hanya baris ini yang ditautkan.
   const claimGhost = Boolean(member && row.ghost_id && name.toLowerCase() === normName(row.full_name as string | null).toLowerCase());

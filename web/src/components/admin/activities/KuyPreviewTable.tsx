@@ -35,7 +35,7 @@ export function KuyPreviewTable({
     onPickedChange(next);
   };
 
-  const warned = rows.filter((r) => r.warnings.length).length;
+  const warned = selectable.filter((r) => r.warnings.length).length;
 
   return (
     <>

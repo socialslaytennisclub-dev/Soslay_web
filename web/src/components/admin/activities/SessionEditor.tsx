@@ -384,7 +384,8 @@ export function SessionEditor({ session, types, venues, mode, initialNotice, poi
     if (!list.length) return;
     const games = session.matches.filter((m) => [...m.a, ...m.b].some((id) => list.some((p) => p.id === id))).length;
     const single = list.length === 1 ? list[0] : null;
-    const res = await participantIncome(session.id, list.map((p) => p.id));
+    // Pemasukan peserta hanya ada di activity yang sudah selesai (dibuka lagi → database sudah mengoreksinya).
+    const res = finished ? await participantIncome(list.map((p) => p.id)) : { ok: true as const, income: [] };
     if (!res.ok) return toast.error(res.error);
     const income = res.income.map((i) => ({ ...i, name: list.find((p) => p.id === i.id)!.name }));
     const ok = await confirm({
