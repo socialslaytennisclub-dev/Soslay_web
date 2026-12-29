@@ -19,16 +19,20 @@
     "db:setup": "node scripts/db-setup.mjs",
     "db:migrate": "node scripts/db-migrate.mjs",
     "rilis:live": "node scripts/rilis-live.mjs",
-    "smoke": "node scripts/smoke-test.mjs"
+    "smoke": "node scripts/smoke-test.mjs",
+    "rekam:check": "node --import tsx scripts/check-rekam-pintar.ts"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
+    "@mediabunny/aac-encoder": "1.66.8",
+    "@mediapipe/tasks-vision": "1.5.0",
     "@react-three/fiber": "^9.8.2",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.3",
     "gsap": "^3.15.0",
     "leaflet": "1.9.4",
     "lucide-react": "^1.61.0",
+    "mediabunny": "1.66.8",
     "next": "16.4.5",
     "nodemailer": "10.4.1",
     "qrcode": "^1.5.4",

@@ -62,6 +62,8 @@ await check("/activity?type=weekly-mabar", { status: 307, location: "/activity/m
 await check("/activity?type=social", { status: 307, location: "/activity/social" });
 for (const type of ["mabar", "event", "escape", "coaching", "social"]) await check(`/activity/${type}`, { includes: ["Soslay Activities"] });
 await check("/activity/tidak-ada", { status: 404 });
+// Prototipe lab: wajib tertutup di hasil build biasa (hanya terbuka di `next dev` & preview Vercel).
+await check("/lab/rekam-pintar", { status: 404 });
 const venues = await check("/venue");
 // ?city= dilayani halaman statis per kota (rewrite) → HTML awal sudah terfilter. Nama venue hanya
 // pasti di data demo; di live cukup cek halamannya terbuka.

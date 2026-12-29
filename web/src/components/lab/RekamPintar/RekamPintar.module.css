@@ -1,0 +1,558 @@
+/* Layar mengikuti Figma RL-1b … RL-10. Warna lewat token; merah & oranye status belum ada tokennya. */
+.root {
+  --rec-red: #e5322d;
+  --rec-orange: #f59a23;
+  --glass: rgb(5 4 26 / 0.7);
+  --glass-strong: rgb(5 4 26 / 0.78);
+  --text-soft: rgb(10 8 74 / 0.62);
+  --line: var(--color-indigo-200);
+  min-height: 100dvh;
+  font-family: var(--font-ui);
+}
+
+/* ── Layar tegak ─────────────────────────────────────────── */
+.phone {
+  max-width: 480px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  background: var(--surface-page);
+}
+
+.head {
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+  padding: calc(var(--space-20) + env(safe-area-inset-top)) var(--space-16) var(--space-14);
+  background: var(--color-white);
+}
+
+.back {
+  margin: calc(var(--space-10) * -1) calc(var(--space-10) * -1) 0;
+  padding: var(--space-10);
+  color: var(--color-indigo-600);
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+}
+
+.content {
+  display: grid;
+  gap: var(--space-12);
+  padding: var(--space-14) var(--space-16) calc(var(--space-80) + env(safe-area-inset-bottom));
+}
+
+.content[data-first] {
+  padding-top: calc(28px + env(safe-area-inset-top));
+}
+
+.note {
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.note > span {
+  vertical-align: -2px;
+}
+
+.card,
+.info,
+.warning,
+.confirm {
+  display: grid;
+  gap: var(--space-8);
+  padding: var(--space-16);
+  border: 1px solid transparent;
+  border-radius: var(--radius-xl);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.card h2,
+.info h2,
+.warning h2,
+.saved h2 {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: var(--weight-semibold);
+  line-height: 1.4;
+}
+
+.card {
+  border-color: var(--line);
+  background: var(--color-white);
+}
+
+.card p {
+  color: var(--text-soft);
+}
+
+.info,
+.confirm {
+  background: var(--color-indigo-150);
+}
+
+.warning {
+  border-color: var(--rec-orange);
+  background: var(--color-white);
+}
+
+.confirm h2 {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: var(--weight-bold);
+  line-height: 1.4;
+}
+
+.textButton {
+  min-height: 44px;
+  color: var(--color-indigo-600);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: var(--weight-semibold);
+}
+
+.saved,
+.rallies {
+  display: grid;
+  gap: var(--space-10);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  width: 100%;
+  min-height: 52px;
+  padding: 11px var(--space-14);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--color-white);
+  color: var(--text-primary);
+  font-size: 14px;
+  text-align: left;
+}
+
+.row[data-active="true"] {
+  border-color: var(--color-indigo-600);
+}
+
+.row strong {
+  font-weight: var(--weight-semibold);
+}
+
+.row small {
+  display: block;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.row > span:first-child:not(.play) {
+  flex: 1;
+}
+
+.tag {
+  padding: var(--space-4) var(--space-10);
+  border-radius: var(--radius-full);
+  background: var(--color-indigo-150);
+  color: var(--color-indigo-600);
+  font-size: 12px;
+  font-weight: var(--weight-semibold);
+}
+
+.play {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--color-lime-400);
+}
+
+.play::before {
+  content: "";
+  width: 9px;
+  height: 11px;
+  margin-left: 2px;
+  background: var(--color-navy-900);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.play[data-playing="true"]::before {
+  margin-left: 0;
+  clip-path: polygon(0 0, 33% 0, 33% 100%, 67% 100%, 67% 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.thumb {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  background: var(--color-black);
+}
+
+.thumb video {
+  width: 100%;
+  max-height: 52dvh;
+}
+
+.thumbChip {
+  position: absolute;
+  right: var(--space-10);
+  bottom: var(--space-10);
+}
+
+.player2 {
+  position: sticky;
+  z-index: 1;
+  top: var(--space-8);
+  width: 100%;
+  max-height: 40dvh;
+  border-radius: var(--radius-xl);
+  background: var(--color-black);
+}
+
+.player2[data-visible="false"] {
+  display: none;
+}
+
+/* ── Layar kamera ────────────────────────────────────────── */
+.stage {
+  position: fixed;
+  z-index: var(--z-nav);
+  inset: 0;
+  overflow: hidden;
+  background: var(--color-black);
+  color: var(--color-white);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  --edge-x: max(var(--space-16), env(safe-area-inset-left), env(safe-area-inset-right));
+  --edge-y: max(var(--space-16), env(safe-area-inset-bottom));
+}
+
+.viewport {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+.frame {
+  position: relative;
+  width: min(100cqw, 100cqh * var(--ar));
+  aspect-ratio: var(--ar);
+}
+
+/* Ruang di sekeliling gambar: sudut lapangan yang tidak terlihat ditaruh di sana. */
+[data-mode="position"] .viewport {
+  right: calc(266px + var(--edge-x));
+}
+
+[data-mode="position"] .frame {
+  width: min(100cqw / var(--span-x), 100cqh * var(--ar) / var(--span-y));
+}
+
+.media {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.marker {
+  position: absolute;
+  inset: 0;
+}
+
+.guide {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--color-lime-neon);
+}
+
+.guide polygon {
+  stroke-width: 3px;
+  stroke-dasharray: 10 6;
+  vector-effect: non-scaling-stroke;
+}
+
+.guide line {
+  stroke-width: 1px;
+  opacity: 0.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.handle {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  margin: -24px 0 0 -24px;
+  border-radius: 50%;
+  touch-action: none;
+  cursor: grab;
+}
+
+.handle::before {
+  content: "";
+  position: absolute;
+  inset: 13px;
+  border: 3px solid var(--color-lime-neon);
+  border-radius: 50%;
+  background: rgb(5 4 26 / 0.35);
+}
+
+.loupe {
+  position: fixed;
+  top: 64px;
+  left: var(--edge-x);
+  width: 120px;
+  height: 120px;
+  border: 2px solid var(--color-lime-neon);
+  border-radius: var(--radius-xl);
+  visibility: hidden;
+}
+
+.loupe[data-visible="true"] {
+  visibility: visible;
+}
+
+.topBar {
+  position: absolute;
+  top: max(var(--space-16), env(safe-area-inset-top));
+  left: var(--edge-x);
+  right: var(--edge-x);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  pointer-events: none;
+}
+
+[data-mode="position"] .topBar {
+  right: calc(266px + var(--edge-x));
+}
+
+.topBar > * {
+  pointer-events: auto;
+}
+
+.round {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--glass);
+}
+
+.pill,
+.state,
+.bottomChip,
+.lens {
+  padding: var(--space-4) var(--space-10);
+  border-radius: var(--radius-full);
+  background: var(--glass);
+  font-size: 12px;
+  font-weight: var(--weight-semibold);
+  line-height: 1.5;
+}
+
+.lens {
+  min-height: 32px;
+  max-width: 180px;
+  border: 0;
+  color: inherit;
+  font-family: inherit;
+}
+
+.state {
+  background: var(--rec-orange);
+  color: var(--color-navy-900);
+}
+
+.state[data-recording="true"] {
+  background: var(--rec-red);
+  color: var(--color-white);
+}
+
+.bottomChip {
+  position: absolute;
+  bottom: var(--edge-y);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--color-lime-500);
+  color: var(--color-navy-900);
+}
+
+[data-mode="position"] .bottomChip {
+  left: calc((100% - 266px - var(--edge-x)) / 2);
+  width: max-content;
+  max-width: calc(100% - 330px);
+}
+
+.panel {
+  position: absolute;
+  top: var(--edge-y);
+  right: var(--edge-x);
+  bottom: var(--edge-y);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  width: 250px;
+  padding: var(--space-16);
+  overflow-y: auto;
+  border-radius: var(--radius-xl);
+  background: var(--glass-strong);
+  touch-action: pan-y;
+}
+
+.panelTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: var(--weight-semibold);
+}
+
+.badge {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--rec-orange);
+  color: var(--color-navy-900);
+}
+
+.badge[data-ok="true"] {
+  background: var(--color-lime-500);
+}
+
+.panelText {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.checks {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+  color: rgb(255 255 255 / 0.9);
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+  line-height: 1.4;
+}
+
+.check > span:first-child {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--rec-orange);
+}
+
+.check[data-ok="true"] > span:first-child {
+  color: var(--color-lime-500);
+}
+
+.panelAction {
+  display: grid;
+  margin-top: auto;
+}
+
+.record {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  font-size: 15px;
+  font-weight: var(--weight-semibold);
+}
+
+.recordRing,
+.stop {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.25);
+}
+
+.recordRing span {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--rec-red);
+}
+
+.stop {
+  position: absolute;
+  right: calc(var(--edge-x) + var(--space-42));
+  bottom: var(--edge-y);
+}
+
+.stop span {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--rec-red);
+}
+
+.root button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.player {
+  position: absolute;
+  border: 1px solid var(--color-lime-neon);
+  color: var(--color-lime-neon);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.player[data-arms="true"] {
+  border-color: var(--color-pink-500);
+}
+
+/* ── Kamera · portrait ───────────────────────────────────── */
+@media (orientation: portrait) {
+  [data-mode="position"] .viewport {
+    right: 0;
+    bottom: calc(272px + var(--edge-y));
+  }
+
+  [data-mode="position"] .topBar {
+    right: var(--edge-x);
+  }
+
+  .panel {
+    top: auto;
+    left: var(--edge-x);
+    width: auto;
+    height: 272px;
+  }
+
+  [data-mode="position"] .bottomChip {
+    bottom: calc(284px + var(--edge-y));
+    left: 50%;
+    max-width: calc(100% - 32px);
+  }
+
+  [data-mode="record"] .bottomChip {
+    bottom: calc(var(--edge-y) + 72px);
+  }
+
+  .stop {
+    right: calc(50% - 28px);
+  }
+}
