@@ -23,7 +23,7 @@ import { HitDetector } from "./hit-detector";
 import type { PoseClient } from "./pose";
 import type { PlayerBox } from "./pose.worker";
 import { RallyMachine, type RecAction, type RecState } from "./rally-machine";
-import { putSession, type RecSession } from "./sessions";
+import { holdSessions, putSession, type RecSession } from "./sessions";
 import type { RecSettings } from "./settings";
 import { freeSpace, readFile, removeFiles } from "./storage";
 
@@ -32,6 +32,10 @@ const MAX_SIDE = 1920;
 const MIN_FREE = 200e6;
 /** Analisis gambar macet lebih lama dari ini → lanjut dari suara saja, jangan sampai rally hilang. */
 const STUCK_MS = 3000;
+/** Kamera berhenti mengirim gambar selama ini = terputus. */
+const GAP_SEC = 1.5;
+/** Suara boleh tertinggal dari gambar paling lama segini, lebih dari itu klipnya tidak sinkron lagi. */
+const MAX_AUDIO_LAG = 2;
 const UNREADABLE = "Browser ini tidak bisa membaca video itu. Coba MP4 (H.264).";
 
 export type LogEntry = { t: number; event: string; detail: string };
@@ -94,6 +98,13 @@ export class Recorder {
   private lastDetect = -Infinity;
   /** Naik setiap analisis dianggap macet: hasil yang datang terlambat diabaikan. */
   private round = 0;
+  /** Analisis macet: jangan kirim gambar lagi sampai yang terakhir terjawab. */
+  private blind = false;
+  private lostAt: number | null = null;
+  private audioEnd = 0;
+  private live = false;
+  private opening: Promise<void> | null = null;
+  private release: (() => void) | null = null;
   private now = 0;
   private analysed = 0;
   private lastStatus = 0;
@@ -126,7 +137,10 @@ export class Recorder {
     const [videoTrack] = stream.getVideoTracks();
     const [audioTrack] = stream.getAudioTracks();
     if (audioTrack) await ensureAac();
-    const video = new MediaStreamVideoTrackSource(videoTrack as MediaStreamVideoTrack, await this.videoConfig(width, height));
+    const config = await this.videoConfig(width, height);
+    if (this.stopping) return;
+    this.live = true;
+    const video = new MediaStreamVideoTrackSource(videoTrack as MediaStreamVideoTrack, config);
     const audio = audioTrack ? new MediaStreamAudioTrackSource(audioTrack as MediaStreamAudioTrack, this.audioConfig()) : null;
     video.errorPromise.catch((e) => this.fail(e));
     audio?.errorPromise.catch((e) => this.fail(e));
@@ -146,7 +160,9 @@ export class Recorder {
       const width = await videoTrack.getDisplayWidth();
       const height = await videoTrack.getDisplayHeight();
       const duration = await input.computeDuration();
-      const video = new VideoSampleSource(await this.videoConfig(width, height));
+      const config = await this.videoConfig(width, height);
+      if (this.stopping) return;
+      const video = new VideoSampleSource(config);
       const audio = hasAudio ? new AudioSampleSource(this.audioConfig()) : null;
       await this.open(video, audio);
       this.note("mulai", `file ${file.name}, ${width}×${height}, ${duration.toFixed(1)} dtk${hasAudio ? "" : ", tanpa suara"}`);
@@ -223,16 +239,23 @@ export class Recorder {
 
   private hasAudio = false;
 
-  private async open(video: MediaStreamVideoTrackSource | VideoSampleSource, audio: MediaStreamAudioTrackSource | AudioSampleSource | null) {
+  private open(...sources: Parameters<Recorder["start"]>) {
+    this.opening = this.start(...sources);
+    return this.opening;
+  }
+
+  private async start(video: MediaStreamVideoTrackSource | VideoSampleSource, audio: MediaStreamAudioTrackSource | AudioSampleSource | null) {
     this.hasAudio = audio !== null;
     this.output = new Output({ format: new Mp4OutputFormat({ fastStart: "fragmented" }), target: new NullTarget() });
     this.output.addVideoTrack(video);
     if (audio) this.output.addAudioTrack(audio);
-    putSession(this.session);
+    this.release = await holdSessions();
+    this.persist();
     await this.output.start();
   }
 
   private onAudio(sample: AudioSample) {
+    this.audioEnd = sample.timestamp + sample.duration;
     const samples = new Float32Array(sample.numberOfFrames);
     sample.copyTo(samples, { planeIndex: 0, format: "f32-planar" });
     for (const hit of this.hits.process(samples, sample.sampleRate, sample.timestamp)) {
@@ -243,21 +266,26 @@ export class Recorder {
 
   private onVideo(sample: VideoSample) {
     const t = sample.timestamp;
+    if (t - this.now > GAP_SEC) this.lostAt ??= this.now;
     this.now = t;
+    if (this.live && this.hasAudio && t - this.audioEnd > MAX_AUDIO_LAG)
+      return this.fail(new Error("Mikrofon terputus (telepon masuk atau pindah app?). Rekaman dihentikan, rally yang sudah ada tetap aman."));
     if (this.detecting && performance.now() - this.detectStarted > STUCK_MS) {
       this.round++;
       this.detecting = null;
+      this.blind = true;
       this.note("peringatan", "analisis gambar macet, lanjut dari suara");
-      this.onAnalysed(t, null);
     }
     if (this.detecting || t - this.lastDetect < 1 / this.options.settings.detectFps - 0.005) return;
     this.lastDetect = t;
+    if (this.blind) return this.onAnalysed(t, null);
     this.detectStarted = performance.now();
     this.canvas ??= new OffscreenCanvas(sample.displayWidth, sample.displayHeight);
     sample.draw(this.canvas.getContext("2d")!, 0, 0, this.canvas.width, this.canvas.height);
     this.options.onFrame?.(this.canvas);
     const round = this.round;
     this.detecting = this.options.pose.detect(this.canvas.transferToImageBitmap()).then((players) => {
+      this.blind = false;
       if (round !== this.round) return;
       this.detecting = null;
       this.detections.push(performance.now());
@@ -269,7 +297,8 @@ export class Recorder {
     if (this.failed) return;
     this.analysed = t;
     try {
-      this.apply(this.machine.step(t, players));
+      this.apply(this.machine.step(t, players, this.lostAt));
+      this.lostAt = null;
       this.pump(t);
     } catch (error) {
       this.fail(error);
@@ -286,7 +315,12 @@ export class Recorder {
       else if (action.type === "commit") {
         this.status.lastStart = action.reason;
         const name = `${this.session.id}-${String(++this.clipCount).padStart(3, "0")}.mp4`;
-        this.writing.push({ clip: this.writer(name, action.from), reason: action.reason });
+        // Klip hanya bisa mulai di key frame (tiap 1 dtk). Kalau pukulannya mepet awal klip, mundur satu supaya tidak terpotong.
+        const from = action.hitAt - action.from < 1.5 ? action.from - 1 : action.from;
+        this.writing.push({ clip: this.writer(name, from), reason: action.reason });
+        // Dicatat sejak awal: kalau tab mati di tengah rally, bagian yang sudah tertulis tetap ditemukan.
+        this.session.clips.push({ file: name, duration: 0, reason: action.reason });
+        this.persist();
       } else {
         this.status.lastStop = action.reason;
         const last = this.writing.at(-1);
@@ -304,7 +338,7 @@ export class Recorder {
   private pump(until: number) {
     if (this.options.settings.saveFull && !this.full && this.meta.video && (!this.hasAudio || this.meta.audio)) {
       this.session.fullFile = `${this.session.id}-penuh.mp4`;
-      putSession(this.session);
+      this.persist();
       this.full = this.writer(this.session.fullFile, this.buffer.video[0]?.packet.timestamp ?? 0);
     }
     this.full?.pump(this.buffer, until);
@@ -313,17 +347,20 @@ export class Recorder {
   }
 
   private closeClip(item: { clip: ClipWriter; reason: string }) {
-    const { clip, reason } = item;
+    const { clip } = item;
     this.writing = this.writing.filter((w) => w !== item);
     this.closing.push(
       (async () => {
-        if (!(await clip.close())) return this.note("peringatan", "klip kosong, tidak disimpan");
-        this.session.clips.push({ file: clip.name, duration: clip.duration, reason });
+        if (!(await clip.close())) {
+          this.session.clips = this.session.clips.filter((c) => c.file !== clip.name);
+          return this.note("peringatan", "klip kosong, tidak disimpan");
+        }
+        this.session.clips.find((c) => c.file === clip.name)!.duration = clip.duration;
         this.session.matchSec = this.now;
-        this.status.rallies = this.session.clips.length;
+        this.status.rallies++;
         this.status.savedSec += clip.duration;
         this.savedBytes += clip.bytes;
-        putSession(this.session);
+        this.persist();
         this.note("tersimpan", `${clip.name}, ${clip.duration.toFixed(1)} dtk, ${(clip.bytes / 1e6).toFixed(1)} MB`);
         const free = await freeSpace();
         if (free !== null && free < MIN_FREE + this.savedBytes) this.fail(new Error("Ruang penyimpanan hampir habis, rekaman dihentikan."));
@@ -332,7 +369,10 @@ export class Recorder {
   }
 
   private async finish(): Promise<RecSession> {
-    await this.detecting;
+    await this.opening?.catch(() => {});
+    // Analisis yang macet tidak boleh menahan Stop.
+    await Promise.race([this.detecting, new Promise((resolve) => setTimeout(resolve, 1000))]);
+    this.round++;
     // finalize = sisa gambar di encoder ikut keluar ke memori.
     await this.output?.finalize().catch((error) => this.note("galat", String(error)));
     try {
@@ -345,9 +385,9 @@ export class Recorder {
     for (const item of [...this.writing]) this.closeClip(item);
     await Promise.all(this.closing);
     await this.full?.close().catch((error) => this.note("galat", `rekaman penuh: ${error}`));
-    this.session.clips.sort((a, b) => a.file.localeCompare(b.file));
     this.session.matchSec = this.now;
-    putSession(this.session);
+    this.persist();
+    this.release?.();
     this.note("berhenti", `${this.session.clips.length} rally dari ${this.now.toFixed(1)} dtk`);
     this.emit([], true);
     return this.session;
@@ -359,6 +399,15 @@ export class Recorder {
     const reason = error instanceof Error ? error : new Error(String(error));
     this.note("galat", reason.message);
     this.options.onError(reason);
+  }
+
+  /** Daftar rekaman gagal ditulis (penyimpanan situs diblokir / penuh) tidak boleh menghentikan rekaman. */
+  private persist() {
+    try {
+      putSession(this.session);
+    } catch (error) {
+      this.note("peringatan", `catatan rekaman tidak tersimpan: ${error}`);
+    }
   }
 
   private note(event: string, detail: string, t = this.now) {
@@ -405,16 +454,21 @@ export async function firstFrame(file: File): Promise<OffscreenCanvas> {
 /** Gabungkan klip satu rekaman, catat posisi tiap rally, lalu hapus klip satuannya. */
 export async function mergeSession(session: RecSession, onProgress: (ratio: number) => void): Promise<RecSession> {
   const file = `${session.id}.mp4`;
-  const parts = await mergeClips(session.clips.map((c) => c.file), file, onProgress);
-  const merged: RecSession = {
-    ...session,
-    status: "siap",
-    file,
-    size: (await readFile(file)).size,
-    rallies: parts.map((part, i) => ({ ...part, reason: session.clips[i].reason })),
-    clips: [],
-  };
-  putSession(merged);
-  await removeFiles(session.clips.map((c) => c.file));
-  return merged;
+  const release = await holdSessions();
+  try {
+    const parts = await mergeClips(session.clips.map((c) => c.file), file, onProgress);
+    const merged: RecSession = {
+      ...session,
+      status: "siap",
+      file,
+      size: (await readFile(file)).size,
+      rallies: parts.map(({ index, start, duration }) => ({ start, duration, reason: session.clips[index].reason })),
+      clips: [],
+    };
+    putSession(merged);
+    await removeFiles(session.clips.map((c) => c.file));
+    return merged;
+  } finally {
+    release();
+  }
 }

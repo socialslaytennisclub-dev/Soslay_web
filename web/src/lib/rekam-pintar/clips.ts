@@ -103,15 +103,19 @@ export class ClipWriter {
     const moved = packet.clone({ timestamp: packet.timestamp - this.start! });
     this.bytes += moved.byteLength;
     if (source === this.video) this.duration = Math.max(this.duration, moved.timestamp + moved.duration);
-    this.pending = Promise.all([this.pending, (source as EncodedVideoPacketSource).add(moved, meta as EncodedVideoChunkMetadata)]).catch(
-      (error) => (this.error ??= error),
+    this.pending = Promise.all([this.pending, (source as EncodedVideoPacketSource).add(moved, meta as EncodedVideoChunkMetadata)]).then(
+      () => {},
+      (error) => void (this.error ??= error),
     );
   }
 
   /** false = tidak ada gambar yang tertulis (klip kosong). */
   async close(): Promise<boolean> {
     await this.pending;
-    if (this.error) throw this.error;
+    if (this.error) {
+      await this.output.cancel().catch(() => {});
+      throw this.error;
+    }
     if (this.start === null) {
       await this.output.cancel();
       return false;
@@ -127,9 +131,26 @@ const sameBytes = (a?: AllowSharedBufferSource, b?: AllowSharedBufferSource) => 
   return x.length === y.length && x.every((v, i) => v === y[i]);
 };
 
+/** Buka satu klip, atau null bila filenya hilang / tidak punya gambar yang terbaca. */
+async function openClip(name: string) {
+  let input: Input | null = null;
+  try {
+    input = new Input({ source: new BlobSource(await readFile(name)), formats: [MP4] });
+    const videoTrack = await input.getPrimaryVideoTrack();
+    const videoConfig = await videoTrack?.getDecoderConfig();
+    if (videoTrack && videoConfig && (await new EncodedPacketSink(videoTrack).getFirstPacket()))
+      return { input, videoTrack, videoConfig, audioTrack: await input.getPrimaryAudioTrack() };
+  } catch {
+    // Jatuh ke bawah: klip dilewati.
+  }
+  input?.dispose();
+  return null;
+}
+
 /**
  * Gabungkan klip jadi satu MP4 dengan menyalin paketnya (tanpa encode ulang, kualitas tetap).
- * Mengembalikan detik mulai tiap klip di video gabungan.
+ * Klip yang rusak dilewati, yang terpotong (tab mati saat merekam) dipakai sampai bagian yang masih terbaca.
+ * Mengembalikan posisi tiap klip di video gabungan; `index` = urutan klip asalnya.
  */
 export async function mergeClips(names: string[], outName: string, onProgress: (ratio: number) => void) {
   const video = new EncodedVideoPacketSource("avc");
@@ -138,14 +159,12 @@ export async function mergeClips(names: string[], outName: string, onProgress: (
   let config: VideoDecoderConfig | null = null;
   let hasAudio = false;
   let offset = 0;
-  const parts: { start: number; duration: number }[] = [];
+  const parts: { index: number; start: number; duration: number }[] = [];
   try {
     for (const [i, name] of names.entries()) {
-      const input = new Input({ source: new BlobSource(await readFile(name)), formats: [MP4] });
-      const videoTrack = await input.getPrimaryVideoTrack();
-      const audioTrack = await input.getPrimaryAudioTrack();
-      const videoConfig = await videoTrack?.getDecoderConfig();
-      if (!videoTrack || !videoConfig) throw new Error(`Klip ${i + 1} tidak punya gambar`);
+      const clip = await openClip(name);
+      if (!clip) continue;
+      const { input, videoTrack, audioTrack, videoConfig } = clip;
       if (!config) {
         config = videoConfig;
         output.addVideoTrack(video);
@@ -160,7 +179,12 @@ export async function mergeClips(names: string[], outName: string, onProgress: (
       const copy = async (kind: "video" | "audio") => {
         const track = kind === "video" ? videoTrack : audioTrack!;
         const decoderConfig = kind === "video" ? videoConfig : ((await audioTrack!.getDecoderConfig()) ?? undefined);
-        for await (const packet of new EncodedPacketSink(track).packets()) {
+        const packets = new EncodedPacketSink(track).packets();
+        while (true) {
+          // Gagal baca = ekor file terpotong; gagal tulis tetap dilempar.
+          const next = await packets.next().catch(() => null);
+          if (!next || next.done) break;
+          const packet = next.value;
           const moved = packet.clone({ timestamp: packet.timestamp + offset });
           end.value = Math.max(end.value, packet.timestamp + packet.duration);
           if (kind === "video") await video.add(moved, { decoderConfig: decoderConfig as VideoDecoderConfig });
@@ -169,11 +193,12 @@ export async function mergeClips(names: string[], outName: string, onProgress: (
       };
       // Bersamaan: muxer menunggu kedua jalur maju supaya gambar & suara berselang-seling di file.
       await Promise.all([copy("video"), ...(hasAudio && audioTrack ? [copy("audio")] : [])]);
-      parts.push({ start: offset, duration: end.value });
+      parts.push({ index: i, start: offset, duration: end.value });
       offset += end.value;
       input.dispose();
       onProgress((i + 1) / names.length);
     }
+    if (!parts.length) throw new Error("Tidak ada klip yang bisa dibaca");
     await output.finalize();
   } catch (error) {
     await output.cancel().catch(() => {});

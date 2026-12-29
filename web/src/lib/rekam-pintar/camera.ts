@@ -28,7 +28,9 @@ export function missingFeature(): string | null {
   if (!window.isSecureContext) return "Halaman harus dibuka lewat HTTPS.";
   if (/Instagram|FBAN|FBAV|WhatsApp|Line\//i.test(navigator.userAgent)) return "Kamu membuka ini dari dalam aplikasi lain. Buka di Safari atau Chrome.";
   if (!("VideoEncoder" in window) || !("OffscreenCanvas" in window) || !navigator.storage?.getDirectory || !navigator.mediaDevices)
-    return "Browser ini belum mendukung. Pakai Safari di iOS 17 ke atas atau Chrome Android terbaru.";
+    return "Browser ini belum mendukung. Pakai iPhone dengan iOS 18 ke atas atau Chrome Android terbaru.";
+  // iOS 17 belum bisa mengambil gambar kamera langsung ke encoder.
+  if (Number(navigator.userAgent.match(/iPhone OS (\d+)_/)?.[1] ?? 18) < 18) return "Perbarui iPhone ke iOS 18 atau lebih baru dulu.";
   return null;
 }
 

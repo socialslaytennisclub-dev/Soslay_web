@@ -7,6 +7,7 @@ export type RecSession = {
   createdAt: number;
   /** rekam: klip belum digabung · siap: satu video + daftar rally */
   status: "rekam" | "siap";
+  /** duration 0 = belum sempat ditutup (tab mati di tengah rally). */
   clips: { file: string; duration: number; reason: string }[];
   rallies: Rally[];
   /** Lama match dari Mulai sampai Stop (detik). */
@@ -30,6 +31,17 @@ function read(): RecSession[] {
   }
 }
 
+/**
+ * Rekam & gabung memegang kunci bersama. Pembersihan hanya jalan bila tidak ada yang memegangnya, supaya tab lain
+ * tidak menghapus rekaman yang sedang ditulis. Mengembalikan fungsi pelepas kunci.
+ */
+const LOCK = "soslay.rekam-pintar";
+export function holdSessions(): Promise<() => void> {
+  return new Promise((resolve, reject) => {
+    navigator.locks.request(LOCK, { mode: "shared" }, () => new Promise<void>((release) => resolve(release))).catch(reject);
+  });
+}
+
 const write = (list: RecSession[]) => localStorage.setItem(KEY, JSON.stringify(list));
 
 export function putSession(session: RecSession) {
@@ -44,12 +56,16 @@ export async function deleteSession(session: RecSession) {
 }
 
 /** Rekaman yang masih ada. Sekaligus membersihkan yang lewat 24 jam, kosong, atau filenya sudah hilang. */
-export async function loadSessions(now = Date.now()): Promise<RecSession[]> {
+export async function loadSessions(): Promise<RecSession[]> {
+  return navigator.locks.request(LOCK, { ifAvailable: true }, (lock) => (lock ? cleanUp(Date.now()) : []));
+}
+
+async function cleanUp(now: number): Promise<RecSession[]> {
   const kept: RecSession[] = [];
   for (const session of read()) {
     const expired = session.sharedAt !== undefined && now - session.sharedAt >= EXPIRE_MS;
-    const main = session.status === "siap" ? session.file : (session.clips[0]?.file ?? session.fullFile);
-    const exists = main ? await readFile(main).then((f) => f.size > 0, () => false) : false;
+    const files = session.status === "siap" ? [session.file!] : filesOf(session);
+    const exists = (await Promise.all(files.map((name) => readFile(name).then((f) => f.size > 0, () => false)))).some(Boolean);
     if (!expired && exists) kept.push(session);
   }
   write(kept);

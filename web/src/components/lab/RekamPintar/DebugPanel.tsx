@@ -11,6 +11,7 @@ type Props = {
   status: RecStatus | null;
   /** Info pembaca pose: GPU / CPU / galat. */
   pose: string;
+  /** Baris terakhir saja; log lengkapnya lewat getLog. */
   log: LogEntry[];
   recording: boolean;
   fullFile: File | null;
@@ -106,11 +107,8 @@ export function DebugPanel({ settings, status, pose, log, recording, fullFile, o
             )}
           </div>
           <ol className={styles.log}>
-            {log
-              .slice(-40)
-              .reverse()
-              .map((entry, i) => (
-                <li key={log.length - i}>
+            {log.toReversed().map((entry, i) => (
+                <li key={`${entry.t}-${entry.event}-${i}`}>
                   <time>{entry.t.toFixed(1)}</time> <b>{entry.event}</b> {entry.detail}
                 </li>
               ))}

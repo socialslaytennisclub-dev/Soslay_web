@@ -12,7 +12,7 @@ export type RecState = "siaga" | "servis" | "rally" | "jeda";
 
 export type RecAction =
   | { type: "start"; t: number; from: number; reason: string }
-  | { type: "commit"; t: number; from: number; reason: string; unsure: boolean }
+  | { type: "commit"; t: number; from: number; reason: string; hitAt: number; unsure: boolean }
   | { type: "end"; t: number; at: number; reason: string }
   | { type: "discard"; t: number; from: number; reason: string };
 
@@ -25,8 +25,6 @@ const SERVE_BEFORE = 1.5;
 const SERVE_AFTER = 0.4;
 /** Dua pukulan dalam rentang ini = rally, walau gerakan servisnya tidak terlihat. */
 const EXCHANGE_SEC = 4;
-/** Lubang waktu (HP terkunci, kamera diambil app lain) → rally ditutup di situ. */
-const GAP_SEC = 1.5;
 
 const endName = (end: CourtEnd) => (end === "near" ? "dekat" : "jauh");
 
@@ -41,6 +39,8 @@ export class RallyMachine {
   private lastRun = -Infinity;
   private lastSeen = -Infinity;
   private lastT: number | null = null;
+  /** Pemain dianggap hilang setelah selama ini. Lebih longgar di HP yang analisisnya lambat. */
+  private forgetSec = 1;
   /** Awal klip yang sedang berjalan & akhir klip terakhir (klip tidak boleh tumpang tindih). */
   private from = 0;
   private lastEnd = 0;
@@ -62,12 +62,17 @@ export class RallyMachine {
     return Math.max(this.lastEnd, now - this.settings.preServeSec - this.settings.stillSec - EXCHANGE_SEC);
   }
 
-  /** `players` null = analisis gambar tidak tersedia, putuskan dari suara saja. */
-  step(t: number, players: Player[] | null): RecAction[] {
+  /**
+   * `players` null = analisis gambar tidak tersedia, putuskan dari suara saja.
+   * `lostAt` = gambar kamera terputus sejak detik itu (HP terkunci, kamera diambil app lain).
+   */
+  step(t: number, players: Player[] | null, lostAt: number | null = null): RecAction[] {
     const actions: RecAction[] = [];
-    const gap = this.lastT !== null && t - this.lastT > GAP_SEC;
-    if (gap && (this.state === "rally" || this.state === "servis")) actions.push(...this.finish(this.lastT!, "gambar terputus"));
-    if (gap) this.tracks.clear();
+    if (lostAt !== null) {
+      actions.push(...this.finish(lostAt, "gambar terputus"));
+      this.tracks.clear();
+    }
+    this.forgetSec = Math.max(1, 2.5 * (t - (this.lastT ?? t)));
     this.lastT = t;
     if (players?.length) this.lastSeen = t;
     if (players) this.track(t, players);
@@ -99,9 +104,9 @@ export class RallyMachine {
       if (armsUp && serveEnd({ x, y })) this.armsUp.push(t);
       // Kecepatan dari ±0,5 detik terakhir, bukan antar-gambar: getaran kecil tidak terbaca sebagai lari.
       const past = track.findLast((p) => t - p.t >= 0.45);
-      if (past && t - past.t < 1 && distance(track[track.length - 1], past) / (t - past.t) >= this.settings.runSpeed) this.lastRun = t;
+      if (past && t - past.t < this.forgetSec && distance(track[track.length - 1], past) / (t - past.t) >= this.settings.runSpeed) this.lastRun = t;
     }
-    for (const [id, track] of this.tracks) if (t - track[track.length - 1].t > 1) this.tracks.delete(id);
+    for (const [id, track] of this.tracks) if (t - track[track.length - 1].t > this.forgetSec) this.tracks.delete(id);
   }
 
   /** Pemain yang diam di posisi servis selama `stillSec` terakhir. */
@@ -167,7 +172,7 @@ export class RallyMachine {
   private commit(t: number, serveAt: number, reason: string, unsure: boolean, actions: RecAction[]) {
     this.from = Math.max(this.from, serveAt - this.settings.preServeSec);
     this.state = "rally";
-    actions.push({ type: "commit", t, from: this.from, reason, unsure });
+    actions.push({ type: "commit", t, from: this.from, hitAt: serveAt, reason, unsure });
   }
 
   private lastActivity() {

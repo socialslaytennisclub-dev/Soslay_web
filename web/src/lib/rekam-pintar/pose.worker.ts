@@ -20,6 +20,11 @@ export type PlayerBox = Player & { box: { x: number; y: number; w: number; h: nu
 export type PoseRequest = { type: "init" } | { type: "corners"; corners: Corners } | { type: "frame"; id: number; bitmap: ImageBitmap };
 export type PoseReply = { type: "ready"; delegate: string } | { type: "failed"; error: string } | { type: "players"; id: number; players: PlayerBox[]; error?: string };
 
+/** MediaPipe mengirim statistik pemakaian ke Google. Di sini diblokir: tidak ada yang keluar dari HP. */
+const realFetch = self.fetch.bind(self);
+self.fetch = (input, init) =>
+  String(input instanceof Request ? input.url : input).startsWith("https://odml.pa.googleapis.com/") ? Promise.reject(new TypeError("diblokir")) : realFetch(input, init);
+
 type Square = { x: number; y: number; size: number };
 type Track = { id: number; footX: number; footY: number; height: number; missed: number };
 type Found = { footX: number; footY: number; height: number; armsUp: boolean };

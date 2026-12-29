@@ -3,7 +3,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Button, Icon } from "@/components/ui";
 import { backLenses, batteryLevel, megabytes, type Lens } from "@/lib/rekam-pintar/camera";
-import { cornersInFrame, cornersValid, type Corners } from "@/lib/rekam-pintar/court";
+import { cornersValid, type Corners } from "@/lib/rekam-pintar/court";
 import { freeSpace } from "@/lib/rekam-pintar/storage";
 import { CornerMarker } from "./CornerMarker";
 import styles from "./RekamPintar.module.css";
@@ -91,7 +91,6 @@ export function PositionScreen(props: Props) {
     );
   }, [live, lens]);
 
-  const [nearLeft, nearRight, farRight, farLeft] = corners;
   const valid = cornersValid(corners);
   const inside = (axis: "x" | "y") => corners.every((c) => c[axis] >= 0 && c[axis] <= 1);
   const full = device.space !== null && device.space < MIN_SPACE;
@@ -155,7 +154,7 @@ export function PositionScreen(props: Props) {
           )}
         </div>
       </aside>
-      {!cornersInFrame([nearLeft, nearRight, farRight, farLeft]) && confirmed && (
+      {!(inside("x") && inside("y")) && confirmed && (
         <span className={styles.bottomChip}>Sebagian lapangan tidak terlihat: pemain di sana tidak terdeteksi</span>
       )}
     </section>

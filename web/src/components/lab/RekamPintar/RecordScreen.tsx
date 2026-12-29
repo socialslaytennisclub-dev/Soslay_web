@@ -9,7 +9,6 @@ type Props = {
   status: RecStatus | null;
   aspect: number;
   media: ReactNode;
-  showPlayers: boolean;
   /** 0–1 di mode uji, null untuk kamera. */
   progress: number | null;
   stopping: boolean;
@@ -32,7 +31,7 @@ function useRotated() {
 }
 
 /** RL-3 Merekam & RL-4 Jeda — layar yang sama, beda status. */
-export function RecordScreen({ status, aspect, media, showPlayers, progress, stopping, onStop }: Props) {
+export function RecordScreen({ status, aspect, media, progress, stopping, onStop }: Props) {
   const [battery, setBattery] = useState<number | null>(null);
   const rotated = useRotated();
   useEffect(() => {
@@ -54,8 +53,7 @@ export function RecordScreen({ status, aspect, media, showPlayers, progress, sto
       <div className={styles.viewport}>
         <div className={styles.frame} style={{ "--ar": aspect } as CSSProperties}>
           {media}
-          {showPlayers &&
-            status?.players.map(({ id, box, armsUp }) => (
+          {status?.players.map(({ id, box, armsUp }) => (
               <span
                 key={id}
                 className={styles.player}

@@ -48,6 +48,10 @@ export function RekamPintar() {
   const streamRef = useRef<MediaStream | null>(null);
   const poseRef = useRef<PoseClient | null>(null);
   const recorderRef = useRef<Recorder | null>(null);
+  /** Rekorder terakhir, juga setelah berhenti: sumber log lengkap untuk diunduh. */
+  const lastRecorder = useRef<Recorder | null>(null);
+  /** Naik tiap kamera diminta / halaman ditinggal: kamera yang terlambat terbuka langsung dimatikan. */
+  const request = useRef({ id: 0 });
 
   useWakeLock(step === "posisi" || step === "rekam" || step === "menggabung");
 
@@ -66,7 +70,9 @@ export function RekamPintar() {
       setSettings(loadSettings());
       void refresh();
     });
+    const { current: latest } = request;
     return () => {
+      latest.id++;
       stopStream(streamRef.current);
       poseRef.current?.close();
       poseRef.current = null;
@@ -94,6 +100,8 @@ export function RekamPintar() {
     const pose = new PoseClient();
     poseRef.current = pose;
     setPoseInfo({ ready: null, text: "memuat model…" });
+    // Sinyal lemah di lapangan: jangan tahan rekaman, mulai dari suara dulu sambil model terus dimuat.
+    setTimeout(() => poseRef.current === pose && !pose.delegate && setPoseInfo({ ready: false, text: "model lambat dimuat" }), 20_000);
     pose.ready.then(
       (delegate) => setPoseInfo({ ready: true, text: `siap (${delegate})` }),
       (error) => poseRef.current === pose && setPoseInfo({ ready: false, text: `gagal: ${textOf(error)}` }),
@@ -111,25 +119,29 @@ export function RekamPintar() {
   };
 
   const allow = async (lens?: string) => {
+    const id = ++request.current.id;
     setBusy(true);
     setDenied(false);
     // Safari hanya mengizinkan satu kamera: yang lama harus mati dulu.
     stopStream(streamRef.current);
     try {
       const stream = await openCamera(lens);
+      if (id !== request.current.id) return stopStream(stream);
       streamRef.current = stream;
-      stream.getVideoTracks()[0].addEventListener("ended", () => {
+      const lost = () => {
         if (streamRef.current !== stream) return;
-        if (recorderRef.current) void stop("Kamera terputus. Rally yang sudah ada tetap tersimpan.");
+        if (recorderRef.current) void stop("Kamera atau mikrofon terputus. Rally yang sudah ada tetap tersimpan.");
         else leave("Kamera terputus. Buka lagi.");
-      });
+      };
+      stream.getTracks().forEach((track) => track.addEventListener("ended", lost));
       enterPosition({ kind: "camera", stream, lens: lens ?? stream.getVideoTracks()[0].getSettings().deviceId });
     } catch (error) {
+      if (id !== request.current.id) return;
       const refused = error instanceof DOMException && error.name === "NotAllowedError";
       setDenied(refused);
       leave(refused ? null : `Kamera tidak bisa dibuka: ${textOf(error)}`);
     } finally {
-      setBusy(false);
+      if (id === request.current.id) setBusy(false);
     }
   };
 
@@ -165,12 +177,13 @@ export function RekamPintar() {
       pose,
       onStatus: (next) => {
         setStatus(next);
-        setLog(recorder.log.slice());
+        setLog(recorder.log.slice(-40));
       },
       onFrame: source.kind === "file" ? (frame) => canvasRef.current && paint(canvasRef.current, frame) : undefined,
-      onError: (error) => void stop(error.message),
+      onError: (error) => void stop(error.message, recorder),
     });
     recorderRef.current = recorder;
+    lastRecorder.current = recorder;
     setMessage(null);
     setLog([]);
     setStatus(null);
@@ -185,21 +198,21 @@ export function RekamPintar() {
       }
       else {
         await recorder.runFile(source.file, setProgress);
-        await stop();
+        await stop(null, recorder);
       }
     } catch (error) {
-      await stop(textOf(error));
+      await stop(textOf(error), recorder);
     }
   };
 
-  const stop = async (note: string | null = null) => {
-    const recorder = recorderRef.current;
-    if (!recorder) return;
+  /** `recorder` = yang meminta berhenti; galat terlambat dari rekaman lama tidak boleh menghentikan yang baru. */
+  const stop = async (note: string | null = null, recorder = recorderRef.current) => {
+    if (!recorder || recorderRef.current !== recorder) return;
     recorderRef.current = null;
     setStopping(true);
     if (note) setMessage(note);
     const session = await recorder.stop();
-    setLog(recorder.log.slice());
+    setLog(recorder.log.slice(-40));
     stopStream(streamRef.current);
     streamRef.current = null;
     if (session.clips.length) await merge(session);
@@ -213,7 +226,10 @@ export function RekamPintar() {
     setMerging({ clips: session.clips.length, ratio: 0 });
     setStep("menggabung");
     try {
-      await open(await mergeSession(session, (ratio) => setMerging({ clips: session.clips.length, ratio })));
+      const merged = await mergeSession(session, (ratio) => setMerging({ clips: session.clips.length, ratio }));
+      const lost = session.clips.length - merged.rallies.length;
+      if (lost) setMessage((before) => [before, `${lost} rally tidak bisa dibaca dan dilewati.`].filter(Boolean).join(" "));
+      await open(merged);
     } catch (error) {
       leave(`Klip belum bisa digabung: ${textOf(error)}. Klipnya masih aman, buka lagi dari daftar di bawah.`);
     }
@@ -276,7 +292,10 @@ export function RekamPintar() {
           message={message}
           sessions={sessions}
           onAllow={() => void allow()}
-          onOpen={(session) => void open(session).catch((error) => setMessage(`Rekaman tidak bisa dibuka: ${textOf(error)}`))}
+          onOpen={(session) => {
+            setMessage(null);
+            void open(session).catch((error) => setMessage(`Rekaman tidak bisa dibuka: ${textOf(error)}`));
+          }}
         />
       )}
       {step === "posisi" && source && (
@@ -300,7 +319,7 @@ export function RekamPintar() {
         />
       )}
       {step === "rekam" && (
-        <RecordScreen status={status} aspect={aspect} media={media} showPlayers progress={progress} stopping={stopping} onStop={() => void stop()} />
+        <RecordScreen status={status} aspect={aspect} media={media} progress={progress} stopping={stopping} onStop={() => void stop()} />
       )}
       {step === "menggabung" && <MergingScreen {...merging} />}
       {step === "gabung" && video && (
@@ -327,7 +346,7 @@ export function RekamPintar() {
         fullFile={fullFile}
         onSettings={changeSettings}
         onTestFile={step === "izin" || step === "posisi" ? (file) => void testFile(file) : undefined}
-        getLog={() => ({ dibuat: new Date().toISOString(), browser: navigator.userAgent, settings, corners, status, log })}
+        getLog={() => ({ dibuat: new Date().toISOString(), browser: navigator.userAgent, settings, corners, status, log: lastRecorder.current?.log })}
       />
     </div>
   );

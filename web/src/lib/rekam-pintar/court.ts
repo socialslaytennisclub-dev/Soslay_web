@@ -84,8 +84,6 @@ export function cornersValid(corners: Corners): boolean {
   return cross.every((v) => v < -1e-4) && fr.x - fl.x < nr.x - nl.x && Math.max(fl.y, fr.y) < Math.min(nl.y, nr.y);
 }
 
-export const cornersInFrame = (corners: Point[]) => corners.every(({ x, y }) => x >= 0 && x <= 1 && y >= 0 && y <= 1);
-
 /** Posisi servis: di sekitar luar baseline, di antara sideline ganda (dengan sedikit toleransi). */
 export function serveEnd({ x, y }: Point): CourtEnd | null {
   if (x < -0.8 || x > COURT_WIDTH + 0.8) return null;

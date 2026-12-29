@@ -9,16 +9,20 @@ import { RallyMachine, type Player, type RecAction } from "../src/lib/rekam-pint
 import { DEFAULT_SETTINGS } from "../src/lib/rekam-pintar/settings";
 import { check, done } from "./_check";
 
-type Scene = { until: number; players: (t: number) => Player[] | null; hits?: number[]; weak?: number[]; stopAt?: number };
+type Scene = { until: number; step?: number; players: (t: number) => Player[] | null; hits?: number[]; weak?: number[]; lost?: [from: number, to: number] };
 const STEP = 0.125;
 
-function run({ until, players, hits = [], weak = [] }: Scene) {
+function run({ until, step = STEP, players, hits = [], weak = [], lost }: Scene) {
   const machine = new RallyMachine(DEFAULT_SETTINGS);
   const actions: RecAction[] = [];
   const sounds = [...hits.map((t) => ({ t, strong: true })), ...weak.map((t) => ({ t, strong: false }))].sort((a, b) => a.t - b.t);
-  for (let t = 0; t <= until; t += STEP) {
+  let told = false;
+  for (let t = 0; t <= until; t += step) {
+    if (lost && t > lost[0] && t < lost[1]) continue;
+    const lostAt = lost && !told && t >= lost[1] ? lost[0] : null;
+    if (lostAt !== null) told = true;
     while (sounds.length && sounds[0].t <= t) machine.hit(sounds.shift()!);
-    actions.push(...machine.step(t, players(t)));
+    actions.push(...machine.step(t, players(t), lostAt));
   }
   return { machine, actions, of: (type: RecAction["type"]) => actions.filter((a) => a.type === type) };
 }
@@ -70,6 +74,18 @@ check(run({ until: 14, players: () => null, hits: [5, 6.3, 7.5] }).of("commit").
 
 check(run({ until: 14, players: () => [], hits: [5, 6.3, 7.5] }).of("commit").length === 1, "pemain tidak terlihat sama sekali: pukulan beruntun → disimpan");
 check(run({ until: 14, players: () => [at(5, 6)], hits: [5, 6.3, 7.5] }).of("commit").length === 0, "pemain terlihat tapi diam (bunyi court sebelah) → tidak disimpan");
+
+// HP lambat (1 analisis tiap 1,6 dtk): rally tetap tersimpan utuh.
+{
+  const { of } = run({ until: 20, step: 1.6, players: (t) => [t < 9 ? at(7, -0.6, t > 7.5) : at(5.5 + 4 * Math.sin(Math.min(t, 15) * 1.1), 3)], hits: rally });
+  check(of("commit").length === 1 && of("end").length === 1, `HP lambat: satu klip utuh (dapat ${of("commit").length})`);
+}
+
+// Kamera terputus di tengah rally → klip ditutup di situ.
+{
+  const { of } = run({ until: 20, players: (t) => [at(7, -0.6, t > 8.4 && t < 9.2)], hits: [9, 10], lost: [10.5, 15] });
+  check((of("end")[0] as { at: number })?.at <= 10.6, "gambar terputus → klip ditutup di situ");
+}
 
 // Dua rally berurutan tidak tumpang tindih.
 {

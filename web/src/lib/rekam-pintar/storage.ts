@@ -36,9 +36,15 @@ function send(request: RequestBody, transfer: Transferable[] = []): Promise<void
 export function fileStream(name: string): WritableStream<StreamTargetChunk> {
   return new WritableStream<StreamTargetChunk>({
     start: () => send({ op: "open", dir: OPFS_DIR, name }),
-    write: ({ data, position }) => {
+    write: async ({ data, position }) => {
       const copy = data.slice();
-      return send({ op: "write", name, data: copy, position }, [copy.buffer]);
+      try {
+        await send({ op: "write", name, data: copy, position }, [copy.buffer]);
+      } catch (error) {
+        // Stream yang gagal tidak memanggil close/abort, padahal file yang terkunci tidak bisa dihapus.
+        await send({ op: "close", name }).catch(() => {});
+        throw error;
+      }
     },
     close: () => send({ op: "close", name }),
     abort: () => send({ op: "close", name }),
