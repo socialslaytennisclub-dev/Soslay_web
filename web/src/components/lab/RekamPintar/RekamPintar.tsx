@@ -26,7 +26,7 @@ export function RekamPintar() {
   const [step, setStep] = useState<Step>("izin");
   const [blocked, setBlocked] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"camera" | "file" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [sessions, setSessions] = useState<RecSession[]>([]);
   const [settings, setSettings] = useState<RecSettings>(DEFAULT_SETTINGS);
@@ -120,7 +120,7 @@ export function RekamPintar() {
 
   const allow = async (lens?: string) => {
     const id = ++request.current.id;
-    setBusy(true);
+    setBusy("camera");
     setDenied(false);
     // Safari hanya mengizinkan satu kamera: yang lama harus mati dulu.
     stopStream(streamRef.current);
@@ -141,11 +141,13 @@ export function RekamPintar() {
       setDenied(refused);
       leave(refused ? null : `Kamera tidak bisa dibuka: ${textOf(error)}`);
     } finally {
-      if (id === request.current.id) setBusy(false);
+      if (id === request.current.id) setBusy(null);
     }
   };
 
   const testFile = async (file: File) => {
+    setBusy("file");
+    setMessage(null);
     try {
       const frame = await firstFrame(file);
       stopStream(streamRef.current);
@@ -156,6 +158,8 @@ export function RekamPintar() {
       requestAnimationFrame(() => requestAnimationFrame(() => canvasRef.current && paint(canvasRef.current, frame)));
     } catch (error) {
       setMessage(textOf(error));
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -292,6 +296,7 @@ export function RekamPintar() {
           message={message}
           sessions={sessions}
           onAllow={() => void allow()}
+          onFile={(file) => void testFile(file)}
           onOpen={(session) => {
             setMessage(null);
             void open(session).catch((error) => setMessage(`Rekaman tidak bisa dibuka: ${textOf(error)}`));

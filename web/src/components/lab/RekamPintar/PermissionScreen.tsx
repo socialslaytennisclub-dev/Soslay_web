@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { Button } from "@/components/ui";
 import { spoken } from "@/lib/rekam-pintar/camera";
 import type { RecSession } from "@/lib/rekam-pintar/sessions";
@@ -10,17 +11,21 @@ type Props = {
   /** Browser tidak mendukung: alasannya. */
   blocked: string | null;
   denied: boolean;
-  busy: boolean;
+  /** Kamera / video dari galeri sedang dibuka. */
+  busy: "camera" | "file" | null;
   message: string | null;
   sessions: RecSession[];
   onAllow: () => void;
+  onFile: (file: File) => void;
   onOpen: (session: RecSession) => void;
 };
 
 const when = (time: number) => new Date(time).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** RL-1b · Izin kamera. Juga pintu ke rekaman yang masih ada di browser ("Nanti saja" di RL-5). */
-export function PermissionScreen({ blocked, denied, busy, message, sessions, onAllow, onOpen }: Props) {
+export function PermissionScreen({ blocked, denied, busy, message, sessions, onAllow, onFile, onOpen }: Props) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const locked = busy !== null || blocked !== null;
   return (
     <PhoneScreen title="Izinkan kamera & mikrofon" subtitle="Dibutuhkan untuk rekam pintar.">
       {message && (
@@ -53,9 +58,23 @@ export function PermissionScreen({ blocked, denied, busy, message, sessions, onA
           <p>Lalu muat ulang halaman ini.</p>
         </section>
       )}
-      <Button onClick={onAllow} disabled={busy || blocked !== null}>
-        {busy ? "Membuka kamera…" : "Izinkan"}
+      <Button onClick={onAllow} disabled={locked}>
+        {busy === "camera" ? "Membuka kamera…" : "Izinkan"}
       </Button>
+      <Button variant="indigo" onClick={() => fileRef.current?.click()} disabled={locked}>
+        {busy === "file" ? "Membuka video…" : "Pilih video dari galeri"}
+      </Button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="video/*"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) onFile(file);
+        }}
+      />
       <Button variant="secondary" href="/">
         Nanti saja
       </Button>

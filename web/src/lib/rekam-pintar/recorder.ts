@@ -446,6 +446,9 @@ export async function firstFrame(file: File): Promise<OffscreenCanvas> {
     sample.draw(canvas.getContext("2d")!, 0, 0);
     sample.close();
     return canvas;
+  } catch {
+    // Pesan asli library berbahasa Inggris dan teknis.
+    throw new Error(UNREADABLE);
   } finally {
     input.dispose();
   }
