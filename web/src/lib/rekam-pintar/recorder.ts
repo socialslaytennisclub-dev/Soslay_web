@@ -435,21 +435,34 @@ export class Recorder {
   }
 }
 
-/** Gambar pertama video uji, untuk menandai sudut lapangan. */
+const OPEN_LIMIT_MS = 25_000;
+
+/** Gambar pertama video uji, untuk menandai sudut lapangan. Galatnya menyebut sebab teknis supaya bisa dilaporkan. */
 export async function firstFrame(file: File): Promise<OffscreenCanvas> {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
-  try {
+  let detail = `${file.type || "jenis tidak dikenal"}, ${Math.round(file.size / 1e6)} MB`;
+  const read = async () => {
     const track = await input.getPrimaryVideoTrack();
-    const sample = track && (await track.canDecode()) ? await new VideoSampleSink(track).getSample(await track.getFirstTimestamp()) : null;
-    if (!sample) throw new Error(UNREADABLE);
+    if (!track) throw new Error("tidak ada gambar");
+    detail += `, ${(await track.getCodecParameterString()) ?? "codec tidak dikenal"}`;
+    if (!(await track.canDecode())) throw new Error("codec tidak didukung");
+    const sample = await new VideoSampleSink(track).getSample(await track.getFirstTimestamp());
+    if (!sample) throw new Error("gambar pertama kosong");
     const canvas = new OffscreenCanvas(sample.displayWidth, sample.displayHeight);
     sample.draw(canvas.getContext("2d")!, 0, 0);
     sample.close();
     return canvas;
-  } catch {
-    // Pesan asli library berbahasa Inggris dan teknis.
-    throw new Error(UNREADABLE);
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("terlalu lama")), OPEN_LIMIT_MS);
+  });
+  try {
+    return await Promise.race([read(), late]);
+  } catch (error) {
+    throw new Error(`${UNREADABLE} (${error instanceof Error ? error.message : String(error)}; ${detail})`);
   } finally {
+    clearTimeout(timer);
     input.dispose();
   }
 }

@@ -135,7 +135,7 @@ export function PositionScreen(props: Props) {
           {live && view && <Check ok={view.steady}>{view.steady ? "Kamera stabil" : "Kamera bergoyang"}</Check>}
           {live && view && <Check ok={view.bright}>{view.bright ? "Cahaya cukup" : "Terlalu gelap"}</Check>}
           {storage && <Check ok={device.space === null || device.space >= LOW_SPACE}>{full ? `Ruang kurang: ${megabytes(device.space!)}` : storage}</Check>}
-          {poseReady === false && <Check ok={false}>Pembaca pose gagal dimuat, deteksi dari suara saja</Check>}
+          {poseReady === false && <Check ok={false}>Pembaca pose belum siap, deteksi dari suara dulu</Check>}
           {aspect < 1 && <Check ok={false}>Portrait: lebih aman putar HP mendatar</Check>}
         </ul>
         {!valid && <p className={styles.panelText}>Titiknya bersilangan. Baseline jauh ada di atas dan lebih pendek.</p>}

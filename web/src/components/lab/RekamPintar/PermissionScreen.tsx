@@ -28,11 +28,6 @@ export function PermissionScreen({ blocked, denied, busy, message, sessions, onA
   const locked = busy !== null || blocked !== null;
   return (
     <PhoneScreen title="Izinkan kamera & mikrofon" subtitle="Dibutuhkan untuk rekam pintar.">
-      {message && (
-        <p className={styles.info} role="alert">
-          {message}
-        </p>
-      )}
       <section className={styles.card}>
         <h2>Kamera</h2>
         <p>Merekam rally dan membaca gerakan kamu.</p>
@@ -45,6 +40,11 @@ export function PermissionScreen({ blocked, denied, busy, message, sessions, onA
         <h2>Yang disimpan</h2>
         <p>Video tetap di HP kamu dan tidak diunggah.</p>
       </section>
+      {message && (
+        <p className={styles.warning} role="alert">
+          {message}
+        </p>
+      )}
       {blocked && (
         <p className={styles.warning} role="alert">
           {blocked}
@@ -61,7 +61,11 @@ export function PermissionScreen({ blocked, denied, busy, message, sessions, onA
       <Button onClick={onAllow} disabled={locked}>
         {busy === "camera" ? "Membuka kamera…" : "Izinkan"}
       </Button>
-      <Button variant="indigo" onClick={() => fileRef.current?.click()} disabled={locked}>
+      <Button variant="indigo" onClick={() => {
+          // Dikosongkan sebelum memilih, bukan sesudahnya: file yang baru dipilih tidak boleh ikut terlepas.
+          if (fileRef.current) fileRef.current.value = "";
+          fileRef.current?.click();
+        }} disabled={locked}>
         {busy === "file" ? "Membuka video…" : "Pilih video dari galeri"}
       </Button>
       <input
@@ -71,7 +75,6 @@ export function PermissionScreen({ blocked, denied, busy, message, sessions, onA
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];
-          e.target.value = "";
           if (file) onFile(file);
         }}
       />

@@ -1,4 +1,4 @@
-import { FilesetResolver, PoseLandmarker, type NormalizedLandmark } from "@mediapipe/tasks-vision";
+import { PoseLandmarker, type NormalizedLandmark } from "@mediapipe/tasks-vision";
 import { COURT_LENGTH, COURT_WIDTH, courtMap, type Corners, type CourtMap } from "./court";
 import type { Player } from "./rally-machine";
 
@@ -7,7 +7,6 @@ import type { Player } from "./rally-machine";
  * seluruh gambar dikirim. Karena itu yang dikirim hanya potongan: sekitar pemain yang sudah
  * ditemukan, ditambah potongan baseline yang dicek bergiliran untuk mencari pemain baru.
  */
-const CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm";
 const MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 const CROP = 320;
 /** Lebar satu potongan baseline (meter) dan banyaknya potongan baru per gambar. */
@@ -38,6 +37,18 @@ let tracks: Track[] = [];
 let nextId = 1;
 let nextTile = 0;
 
+/** WASM ikut di-deploy bersama web ini: CDN publik bisa sangat lambat (13 MB), dan versinya selalu sama dengan paketnya. */
+const wasmFiles = (module: boolean) =>
+  module
+    ? {
+        wasmLoaderPath: new URL("@mediapipe/tasks-vision/vision_wasm_module_internal.js", import.meta.url).href,
+        wasmBinaryPath: new URL("@mediapipe/tasks-vision/vision_wasm_module_internal.wasm", import.meta.url).href,
+      }
+    : {
+        wasmLoaderPath: new URL("@mediapipe/tasks-vision/vision_wasm_internal.js", import.meta.url).href,
+        wasmBinaryPath: new URL("@mediapipe/tasks-vision/vision_wasm_internal.wasm", import.meta.url).href,
+      };
+
 /** Bundler boleh membungkus worker ini sebagai module atau klasik; berkas WASM-nya harus yang sejenis. */
 function isModuleWorker() {
   try {
@@ -49,7 +60,7 @@ function isModuleWorker() {
 }
 
 async function init(): Promise<string> {
-  const files = await FilesetResolver.forVisionTasks(CDN, isModuleWorker());
+  const files = wasmFiles(isModuleWorker());
   const create = (delegate: "GPU" | "CPU") =>
     PoseLandmarker.createFromOptions(files, {
       baseOptions: { modelAssetPath: MODEL, delegate },

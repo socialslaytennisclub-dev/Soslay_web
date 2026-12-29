@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWakeLock } from "@/hooks/useWakeLock";
-import { missingFeature, openCamera, stopStream } from "@/lib/rekam-pintar/camera";
+import { missingFeature, openCamera, stopStream, storageBlocked } from "@/lib/rekam-pintar/camera";
 import { DEFAULT_CORNERS, type Corners } from "@/lib/rekam-pintar/court";
 import { PoseClient } from "@/lib/rekam-pintar/pose";
 import { firstFrame, mergeSession, Recorder, type LogEntry, type RecStatus } from "@/lib/rekam-pintar/recorder";
@@ -44,6 +44,7 @@ export function RekamPintar() {
   const [fullFile, setFullFile] = useState<File | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const firstFrameRef = useRef<OffscreenCanvas | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const poseRef = useRef<PoseClient | null>(null);
@@ -66,7 +67,9 @@ export function RekamPintar() {
   useEffect(() => {
     // Hanya diketahui di browser, setelah halaman tampil.
     queueMicrotask(() => {
-      setBlocked(missingFeature());
+      const missing = missingFeature();
+      setBlocked(missing);
+      if (!missing) void storageBlocked().then(setBlocked);
       setSettings(loadSettings());
       void refresh();
     });
@@ -92,6 +95,8 @@ export function RekamPintar() {
       videoRef.current.srcObject = source.stream;
       void videoRef.current.play().catch(() => {});
     }
+    // Digambar di sini, bukan saat file dibuka: kanvasnya baru ada setelah layar posisi tampil.
+    if (source?.kind === "file" && step === "posisi" && canvasRef.current && firstFrameRef.current) paint(canvasRef.current, firstFrameRef.current);
   }, [source, step]);
 
   const startPose = () => {
@@ -153,9 +158,8 @@ export function RekamPintar() {
       stopStream(streamRef.current);
       streamRef.current = null;
       setAspect(frame.width / frame.height);
+      firstFrameRef.current = frame;
       enterPosition({ kind: "file", file });
-      // Kanvas baru ada setelah layar posisi tampil.
-      requestAnimationFrame(() => requestAnimationFrame(() => canvasRef.current && paint(canvasRef.current, frame)));
     } catch (error) {
       setMessage(textOf(error));
     } finally {

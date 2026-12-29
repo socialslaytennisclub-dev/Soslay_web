@@ -34,6 +34,17 @@ export function missingFeature(): string | null {
   return null;
 }
 
+/** Tab Private di Safari punya penyimpanan, tetapi setiap pemakaiannya gagal: rekaman tidak akan tersimpan. */
+export async function storageBlocked(): Promise<string | null> {
+  try {
+    const root = await navigator.storage.getDirectory();
+    await root.getDirectoryHandle("rekam-pintar", { create: true });
+    return null;
+  } catch {
+    return "Penyimpanan browser tidak bisa dipakai. Kalau ini tab Private / Incognito, buka link-nya di tab biasa.";
+  }
+}
+
 type Battery = { level: number };
 /** Persen baterai, atau null (Safari tidak menyediakannya). */
 export async function batteryLevel(): Promise<number | null> {
