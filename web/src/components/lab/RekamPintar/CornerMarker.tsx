@@ -16,8 +16,12 @@ const LINES: [Point, Point][] = [
   [{ x: ALLEY, y: HALF - SERVICE }, { x: COURT_WIDTH - ALLEY, y: HALF - SERVICE }],
   [{ x: ALLEY, y: HALF + SERVICE }, { x: COURT_WIDTH - ALLEY, y: HALF + SERVICE }],
 ];
-const LOUPE = 120;
-const ZOOM = 4;
+const LOUPE = 128;
+/** Bagian sisi panjang gambar yang tampil di kaca pembesar, dan perbesaran minimumnya terhadap layar. */
+const PART = 0.16;
+const ZOOM = 2;
+/** Jarak kaca pembesar dari titik (px). */
+const GAP = 112;
 const clamp = (v: number) => Math.min(2.6, Math.max(-1.6, v));
 
 type Props = {
@@ -25,8 +29,8 @@ type Props = {
   /** Video kamera / gambar uji, untuk kaca pembesar. */
   mediaRef: RefObject<HTMLVideoElement | HTMLCanvasElement | null>;
   onChange: (corners: Corners) => void;
-  /** Titik dilepas: layar boleh menyesuaikan ukuran gambar supaya semua titik muat. */
-  onSettle: (corners: Corners) => void;
+  /** Titik dilepas. */
+  onSettle: () => void;
 };
 
 /** 4 titik sudut lapangan yang bisa digeser. Titik boleh keluar gambar bila sudutnya tidak terlihat. */
@@ -34,31 +38,52 @@ export function CornerMarker({ corners, mediaRef, onChange, onSettle }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const loupeRef = useRef<HTMLCanvasElement>(null);
   const grab = useRef<{ index: number; dx: number; dy: number } | null>(null);
-  const [active, setActive] = useState<number | null>(null);
+  const [loupe, setLoupe] = useState<{ left: number; top: number } | null>(null);
 
   const move = (index: number, point: Point) => {
     const next = corners.map((c, i) => (i === index ? { x: clamp(point.x), y: clamp(point.y) } : c)) as Corners;
     onChange(next);
-    drawLoupe(next[index]);
+    if (grab.current) showLoupe(next, index);
   };
 
-  const drawLoupe = (at: Point) => {
+  /** Kaca pembesar di dekat titik: gambar yang sama, lebih besar, lengkap dengan garis lapangannya. */
+  const showLoupe = (all: Corners, index: number) => {
     const media = mediaRef.current;
-    const context = loupeRef.current?.getContext("2d");
+    const canvas = loupeRef.current;
+    const context = canvas?.getContext("2d");
     const box = rootRef.current?.getBoundingClientRect();
-    if (!media || !context || !box) return;
-    const [width, height] = media instanceof HTMLVideoElement ? [media.videoWidth, media.videoHeight] : [media.width, media.height];
-    const size = (LOUPE / ZOOM / box.width) * width;
+    const screen = rootRef.current?.closest("[data-viewport]")?.getBoundingClientRect();
+    if (!media || !canvas || !context || !box || !screen) return;
+    const at = all[index];
+    const sharp = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(LOUPE * sharp)) canvas.width = canvas.height = Math.round(LOUPE * sharp);
+    // Bagian gambar yang tampil tetap sama walau gambarnya diperkecil, dan selalu lebih besar dari di layar.
+    const scale = Math.max(LOUPE / (Math.max(box.width, box.height) * PART), ZOOM);
+    const [width, height] = [box.width * scale, box.height * scale];
+    const spot = (p: Point): [number, number] => [LOUPE / 2 + (p.x - at.x) * width, LOUPE / 2 + (p.y - at.y) * height];
+    context.setTransform(sharp, 0, 0, sharp, 0, 0);
     context.fillStyle = "#000";
     context.fillRect(0, 0, LOUPE, LOUPE);
-    context.drawImage(media, at.x * width - size / 2, at.y * height - size / 2, size, size, 0, 0, LOUPE, LOUPE);
+    context.drawImage(media, ...spot({ x: 0, y: 0 }), width, height);
     context.strokeStyle = "#d7ff00";
+    context.lineWidth = 1.5;
     context.beginPath();
-    context.moveTo(LOUPE / 2, 0);
-    context.lineTo(LOUPE / 2, LOUPE);
-    context.moveTo(0, LOUPE / 2);
-    context.lineTo(LOUPE, LOUPE / 2);
+    context.moveTo(...spot(all[(index + 3) % 4]));
+    context.lineTo(...spot(at));
+    context.lineTo(...spot(all[(index + 1) % 4]));
     context.stroke();
+    context.beginPath();
+    context.arc(LOUPE / 2, LOUPE / 2, 5, 0, 2 * Math.PI);
+    context.stroke();
+
+    // Di atas jari; kalau tidak muat, di sampingnya ke arah tengah layar.
+    const half = LOUPE / 2 + 8;
+    const point = { x: box.left + at.x * box.width, y: box.top + at.y * box.height };
+    const inside = (v: number, low: number, high: number) => Math.min(high - half, Math.max(low + half, v));
+    const y = inside(point.y - GAP, screen.top, screen.bottom);
+    const aside = point.y - y < GAP - 10 ? (point.x < screen.left + screen.width / 2 ? GAP : -GAP) : 0;
+    const x = inside(point.x + aside, screen.left, screen.right);
+    setLoupe({ left: x - LOUPE / 2 - box.left, top: y - LOUPE / 2 - box.top });
   };
 
   const position = (event: PointerEvent) => {
@@ -67,12 +92,14 @@ export function CornerMarker({ corners, mediaRef, onChange, onSettle }: Props) {
   };
 
   const onDown = (index: number) => (event: PointerEvent<HTMLButtonElement>) => {
+    // Bukan geser gambar.
+    event.stopPropagation();
+    if (grab.current) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const p = position(event);
     // Jarak jari ke titik dipertahankan, jadi titiknya tidak tertutup jari.
     grab.current = { index, dx: corners[index].x - p.x, dy: corners[index].y - p.y };
-    setActive(index);
-    drawLoupe(corners[index]);
+    showLoupe(corners, index);
   };
   const onMove = (event: PointerEvent) => {
     if (!grab.current) return;
@@ -80,9 +107,9 @@ export function CornerMarker({ corners, mediaRef, onChange, onSettle }: Props) {
     move(grab.current.index, { x: p.x + grab.current.dx, y: p.y + grab.current.dy });
   };
   const onUp = () => {
-    if (grab.current) onSettle(corners);
+    if (grab.current) onSettle();
     grab.current = null;
-    setActive(null);
+    setLoupe(null);
   };
   const onKey = (index: number) => (event: KeyboardEvent) => {
     const step = event.shiftKey ? 0.02 : 0.002;
@@ -116,10 +143,10 @@ export function CornerMarker({ corners, mediaRef, onChange, onSettle }: Props) {
           onPointerUp={onUp}
           onPointerCancel={onUp}
           onKeyDown={onKey(i)}
-          onBlur={() => onSettle(corners)}
+          onBlur={() => onSettle()}
         />
       ))}
-      <canvas ref={loupeRef} width={LOUPE} height={LOUPE} className={styles.loupe} data-visible={active !== null} aria-hidden />
+      <canvas ref={loupeRef} width={LOUPE} height={LOUPE} className={styles.loupe} style={loupe ?? undefined} data-visible={loupe !== null} aria-hidden />
     </div>
   );
 }

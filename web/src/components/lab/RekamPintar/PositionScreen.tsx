@@ -6,6 +6,7 @@ import { backLenses, batteryLevel, megabytes, type Lens } from "@/lib/rekam-pint
 import { cornersValid, type Corners } from "@/lib/rekam-pintar/court";
 import { freeSpace } from "@/lib/rekam-pintar/storage";
 import { CornerMarker } from "./CornerMarker";
+import { useZoomView } from "./useZoomView";
 import styles from "./RekamPintar.module.css";
 
 const MIN_SPACE = 500e6;
@@ -62,13 +63,6 @@ function useView(live: boolean, mediaRef: Props["mediaRef"]): View | null {
   return view;
 }
 
-/** Ruang yang dibutuhkan (kali ukuran gambar) supaya titik di luar gambar tetap terlihat dan bisa digeser. */
-function spanOf(corners: Corners, axis: "x" | "y", margin: number) {
-  const outside = Math.max(0, ...corners.map((c) => Math.max(-c[axis], c[axis] - 1)));
-  return 1 + 2 * (outside + margin);
-}
-const fitOf = (corners: Corners) => ({ x: spanOf(corners, "x", 0.12), y: spanOf(corners, "y", 0.1) });
-
 function Check({ ok, children }: { ok: boolean; children: ReactNode }) {
   return (
     <li className={styles.check} data-ok={ok}>
@@ -82,7 +76,7 @@ function Check({ ok, children }: { ok: boolean; children: ReactNode }) {
 export function PositionScreen(props: Props) {
   const { live, aspect, mediaRef, media, corners, confirmed, lens, poseReady, onCorners, onConfirm, onLens, onStart, onClose } = props;
   const view = useView(live, mediaRef);
-  const [fit, setFit] = useState(() => fitOf(corners));
+  const { ref: viewportRef, view: zoomed, touching, fit, settle, zoomBy, gestures } = useZoomView(aspect, corners);
   const [device, setDevice] = useState<{ space: number | null; battery: number | null; lenses: Lens[] }>({ space: null, battery: null, lenses: [] });
 
   useEffect(() => {
@@ -99,12 +93,29 @@ export function PositionScreen(props: Props) {
 
   return (
     <section className={styles.stage} data-mode="position" aria-label="Pasang dan cek posisi">
-      <div className={styles.viewport}>
-        <div className={styles.frame} style={{ "--ar": aspect, "--span-x": fit.x, "--span-y": fit.y } as CSSProperties}>
+      <div ref={viewportRef} className={styles.viewport} data-viewport {...gestures}>
+        <div
+          className={styles.frame}
+          data-touching={touching}
+          style={{ "--ar": aspect, "--zoom": zoomed.zoom, "--x": `${-zoomed.x * 100}%`, "--y": `${-zoomed.y * 100}%` } as CSSProperties}
+        >
           {media}
-          <CornerMarker corners={corners} mediaRef={mediaRef} onChange={onCorners} onSettle={(next) => setFit(fitOf(next))} />
+          <CornerMarker corners={corners} mediaRef={mediaRef} onChange={onCorners} onSettle={settle} />
         </div>
       </div>
+      {!confirmed && (
+        <div className={styles.zoom} role="group" aria-label="Ukuran gambar">
+          <button type="button" onClick={() => zoomBy(1.4)} aria-label="Perbesar gambar">
+            <Icon name="plus-bold" size={16} />
+          </button>
+          <button type="button" onClick={() => zoomBy(1 / 1.4)} aria-label="Perkecil gambar">
+            <Icon name="minus-bold" size={16} />
+          </button>
+          <button type="button" onClick={fit}>
+            Pas
+          </button>
+        </div>
+      )}
       <div className={styles.topBar}>
         <button type="button" className={styles.round} onClick={onClose} aria-label="Kembali">
           <Icon name="close" size={20} />
@@ -128,7 +139,7 @@ export function PositionScreen(props: Props) {
           </span>
           {ready ? "Posisi oke" : "Tandai 4 sudut"}
         </h1>
-        {!confirmed && <p className={styles.panelText}>Geser 4 titik ke sudut lapangan ganda. Sudut tidak terlihat? Taruh titiknya di luar gambar, ikuti arah garis.</p>}
+        {!confirmed && <p className={styles.panelText}>Geser 4 titik ke sudut lapangan ganda. Cubit untuk zoom. Sudut tidak terlihat? Perkecil gambar, lalu taruh titiknya di luar gambar.</p>}
         <ul className={styles.checks}>
           <Check ok={inside("y")}>{inside("y") ? "Kedua baseline terlihat" : "Baseline terpotong"}</Check>
           <Check ok={inside("x")}>{inside("x") ? "Kedua sideline ganda terlihat" : "Sisi lapangan bisa terpotong"}</Check>

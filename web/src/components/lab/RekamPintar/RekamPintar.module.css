@@ -249,8 +249,48 @@
   right: calc(266px + var(--edge-x));
 }
 
+[data-mode="position"] .viewport {
+  overflow: hidden;
+}
+
 [data-mode="position"] .frame {
-  width: min(100cqw / var(--span-x), 100cqh * var(--ar) / var(--span-y));
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(min(100cqw, 100cqh * var(--ar)) * var(--zoom));
+  transform: translate(var(--x), var(--y));
+  transition:
+    width 0.2s,
+    transform 0.2s;
+}
+
+[data-mode="position"] .frame[data-touching="true"] {
+  transition: none;
+}
+
+/* Selama titik digeser, tidak ada yang menutupi gambar dan kaca pembesar. */
+.viewport:has(.loupe[data-visible="true"]) ~ :is(.topBar, .zoom) {
+  visibility: hidden;
+}
+
+.zoom {
+  position: absolute;
+  bottom: var(--edge-y);
+  /* Di kanan tombol Debug. */
+  left: calc(var(--edge-x) + 72px);
+  display: flex;
+  gap: var(--space-8);
+}
+
+.zoom button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  padding: 0 var(--space-10);
+  height: 44px;
+  border-radius: 22px;
+  background: var(--glass-strong);
+  font-weight: 600;
 }
 
 .media {
@@ -306,11 +346,11 @@
 }
 
 .loupe {
-  position: fixed;
-  top: 64px;
-  left: var(--edge-x);
-  width: 120px;
-  height: 120px;
+  position: absolute;
+  z-index: 1;
+  width: 128px;
+  height: 128px;
+  pointer-events: none;
   border: 2px solid var(--color-lime-neon);
   border-radius: var(--radius-xl);
   visibility: hidden;
@@ -550,6 +590,11 @@
 
   [data-mode="record"] .bottomChip {
     bottom: calc(var(--edge-y) + 72px);
+  }
+
+  .zoom {
+    bottom: calc(284px + var(--edge-y));
+    left: var(--edge-x);
   }
 
   .stop {
